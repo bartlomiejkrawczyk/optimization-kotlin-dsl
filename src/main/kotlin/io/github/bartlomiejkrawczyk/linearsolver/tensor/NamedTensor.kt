@@ -75,6 +75,8 @@ public open class NamedTensor<K, V>(
      * The return is:
      *  - NamedTensor<K,V> if there are remaining (kept) dimensions,
      *  - an error if all dimensions are collapsed (use get operator instead).
+     *
+     * The [defaultValueProvider] still receives the keys of all original dimensions.
      */
     public fun subTensor(vararg partialKeys: K): NamedTensor<K, V> {
         return subTensor(partialKeys.toList())
@@ -89,6 +91,8 @@ public open class NamedTensor<K, V>(
      * The return is:
      *  - NamedTensor<K,V> if there are remaining (kept) dimensions,
      *  - an error if all dimensions are collapsed (use get operator instead).
+     *
+     * The [defaultValueProvider] still receives the keys of all original dimensions.
      */
     @Suppress("UNCHECKED_CAST")
     public fun subTensor(partialKeys: List<K>): NamedTensor<K, V> {
@@ -191,28 +195,11 @@ public open class NamedTensor<K, V>(
         return NamedTensor(
             keys = remainingKeysLists,
             values = newValues,
-            defaultValueProvider = defaultValueProvider,
+            defaultValueProvider = { remainingKeys ->
+                val remaining = remainingKeys.iterator()
+                defaultValueProvider(keys.indices.map { if (isWildcardAt(it)) remaining.next() else partialKeys[it] })
+            },
             wildcard = wildcard
         )
     }
-}
-
-public fun main() {
-    val tensor = NamedTensor<String, Int>(
-        keys = listOf(listOf("i1", "i2"), listOf("j1", "j2")),
-        values = mapOf(
-            "i1" to mapOf("j1" to 1),
-            "i2" to mapOf("j1" to 3, "j2" to 4)
-        ),
-        wildcard = "*"
-    )
-
-
-    println(tensor.values)
-    println(tensor.subTensor("*").values)
-    println(tensor.subTensor("*", "*").values)
-    println(tensor.subTensor("i1").values)
-    println(tensor.subTensor("i2").values)
-    println(tensor.subTensor("*", "j1").values)
-    println(tensor.subTensor("*", "j2").values)
 }

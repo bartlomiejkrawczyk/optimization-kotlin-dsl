@@ -40,7 +40,7 @@ The linear DSL first collects a plain Kotlin model, then translates it to OR-Too
 **Constraint scopes**: the operators `le`, `eq`, `ge` and the boolean helpers (`and`, `or`, `nOf`, …) exist twice, with different semantics:
 
 - In `SolverConfigurationBuilder` they register the constraint immediately.
-- In `ConstraintBuilder` (inside `constraint { }` or `"name" { }`) they only create a `Constraint`; just the block's return value is registered, so earlier expressions in the block are silently dropped.
+- In `ConstraintBuilder` (inside `constraint { }` or `"name" { }`) they only create a `Constraint`; the block's return value is registered, and creating any other constraint in the block throws. New helpers must therefore create exactly one constraint, through `le`, `eq` or `ge`.
 
 Keep both versions in sync when adding a helper. `Expression.to(Goal)` is likewise defined in both the main builder and `ObjectiveBuilder`.
 

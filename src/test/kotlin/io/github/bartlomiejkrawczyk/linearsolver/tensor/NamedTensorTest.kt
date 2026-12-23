@@ -114,4 +114,19 @@ class NamedTensorTest {
         assertThrows<IllegalArgumentException> { tensor.subTensor("unknown") }
         assertThrows<IllegalStateException> { tensor.subTensor("i1", "j1") }
     }
+
+    @Test
+    fun `subTensor should pass full keys to the default provider`() {
+        val tensor = NamedTensor(
+            keys = listOf(listOf("a", "b"), listOf("c", "d"), listOf("e", "f")),
+            values = mapOf("a" to mapOf("c" to mapOf("e" to "stored"))),
+            defaultValueProvider = { it.joinToString("-") },
+            wildcard = "*",
+        )
+        assertEquals("a-d-f", tensor.subTensor("a")["d", "f"])
+        assertEquals("b-c-e", tensor.subTensor("*", "c")["b", "e"])
+        assertEquals("b-d-f", tensor.subTensor("*", "*", "f")["b", "d"])
+        assertEquals("b-d-f", tensor.subTensor("b").subTensor("*", "f")["d"])
+        assertEquals("stored", tensor.subTensor("a", "c")["e"])
+    }
 }

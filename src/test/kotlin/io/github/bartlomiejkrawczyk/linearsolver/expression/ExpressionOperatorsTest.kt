@@ -137,4 +137,23 @@ class ExpressionOperatorsTest : OptimizerExtensions {
     fun `solution value is not available before solving`() {
         assertThrows<IllegalStateException> { x.solutionValue }
     }
+
+    @TestFactory
+    fun `sum of nothing should be zero`() = listOf(
+        check("sum()", sum<Expression>()),
+        check("sum(list)", sum(emptyList<Expression>())),
+        check("list.sum()", emptyList<Expression>().sum()),
+        check("array.sum()", emptyArray<Expression>().sum()),
+    )
+
+    @Test
+    fun `average of nothing should be rejected`() {
+        val averages = listOf<() -> Expression>(
+            { avg<Expression>() },
+            { avg(emptyList<Expression>()) },
+            { emptyList<Expression>().avg() },
+            { emptyArray<Expression>().avg() },
+        )
+        for (average in averages) assertThrows<IllegalArgumentException> { average() }
+    }
 }

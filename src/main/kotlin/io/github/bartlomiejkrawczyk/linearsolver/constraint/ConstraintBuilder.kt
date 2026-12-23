@@ -39,6 +39,23 @@ public open class ConstraintBuilder(
     private val name: String? = null,
 ) : OptimizerExtensions {
 
+    private val created = mutableListOf<Constraint>()
+
+    /** Runs [block], rejecting it if it creates constraints other than its result, which would be lost. */
+    internal fun single(block: ConstraintBuilder.() -> Constraint): Constraint {
+        val result = block()
+        val dropped = created.filter { it !== result }
+        require(dropped.isEmpty()) {
+            "A constraint block registers only its last constraint, so these would be lost: " +
+                    dropped.joinToString("; ") + ". Use one block per constraint."
+        }
+        return result
+    }
+
+    private fun create(left: Expression, relationship: Relationship, right: Expression): Constraint =
+        Constraint(name = name, left = left, right = right, relationship = relationship)
+            .also { created += it }
+
     /**
      * Defines a "less than or equal to" constraint between two expressions.
      *
@@ -52,12 +69,7 @@ public open class ConstraintBuilder(
      * ```
      */
     public infix fun Expression.le(value: Number): Constraint {
-        return Constraint(
-            name = name,
-            left = this@le,
-            right = LinearExpression(constant = value.toDouble()),
-            relationship = Relationship.LESS_EQUALS,
-        )
+        return create(this@le, Relationship.LESS_EQUALS, LinearExpression(constant = value.toDouble()))
     }
 
     /**
@@ -73,12 +85,7 @@ public open class ConstraintBuilder(
      * ```
      */
     public infix fun Expression.le(other: Expression): Constraint {
-        return Constraint(
-            name = name,
-            left = this@le,
-            right = other,
-            relationship = Relationship.LESS_EQUALS,
-        )
+        return create(this@le, Relationship.LESS_EQUALS, other)
     }
 
     /**
@@ -94,12 +101,7 @@ public open class ConstraintBuilder(
      * ```
      */
     public infix fun Number.le(other: Expression): Constraint {
-        return Constraint(
-            name = name,
-            left = LinearExpression(constant = this@le.toDouble()),
-            right = other,
-            relationship = Relationship.LESS_EQUALS,
-        )
+        return create(LinearExpression(constant = this@le.toDouble()), Relationship.LESS_EQUALS, other)
     }
 
     /**
@@ -115,12 +117,7 @@ public open class ConstraintBuilder(
      * ```
      */
     public infix fun Expression.eq(value: Number): Constraint {
-        return Constraint(
-            name = name,
-            left = this@eq,
-            right = LinearExpression(constant = value.toDouble()),
-            relationship = Relationship.EQUALS,
-        )
+        return create(this@eq, Relationship.EQUALS, LinearExpression(constant = value.toDouble()))
     }
 
     /**
@@ -136,12 +133,7 @@ public open class ConstraintBuilder(
      * ```
      */
     public infix fun Expression.eq(other: Expression): Constraint {
-        return Constraint(
-            name = name,
-            left = this@eq,
-            right = other,
-            relationship = Relationship.EQUALS,
-        )
+        return create(this@eq, Relationship.EQUALS, other)
     }
 
     /**
@@ -157,12 +149,7 @@ public open class ConstraintBuilder(
      * ```
      */
     public infix fun Number.eq(other: Expression): Constraint {
-        return Constraint(
-            name = name,
-            left = LinearExpression(constant = this@eq.toDouble()),
-            right = other,
-            relationship = Relationship.EQUALS,
-        )
+        return create(LinearExpression(constant = this@eq.toDouble()), Relationship.EQUALS, other)
     }
 
     /**
@@ -178,12 +165,7 @@ public open class ConstraintBuilder(
      * ```
      */
     public infix fun Expression.ge(value: Number): Constraint {
-        return Constraint(
-            name = name,
-            left = this@ge,
-            right = LinearExpression(constant = value.toDouble()),
-            relationship = Relationship.GREATER_EQUALS,
-        )
+        return create(this@ge, Relationship.GREATER_EQUALS, LinearExpression(constant = value.toDouble()))
     }
 
     /**
@@ -199,12 +181,7 @@ public open class ConstraintBuilder(
      * ```
      */
     public infix fun Expression.ge(other: Expression): Constraint {
-        return Constraint(
-            name = name,
-            left = this@ge,
-            right = other,
-            relationship = Relationship.GREATER_EQUALS,
-        )
+        return create(this@ge, Relationship.GREATER_EQUALS, other)
     }
 
     /**
@@ -220,12 +197,7 @@ public open class ConstraintBuilder(
      * ```
      */
     public infix fun Number.ge(other: Expression): Constraint {
-        return Constraint(
-            name = name,
-            left = LinearExpression(constant = this@ge.toDouble()),
-            right = other,
-            relationship = Relationship.GREATER_EQUALS,
-        )
+        return create(LinearExpression(constant = this@ge.toDouble()), Relationship.GREATER_EQUALS, other)
     }
 
     /**

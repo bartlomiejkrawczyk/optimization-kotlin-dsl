@@ -3,6 +3,7 @@ package io.github.bartlomiejkrawczyk.linearsolver.model
 import com.google.ortools.Loader
 import com.google.ortools.linearsolver.MPConstraint
 import com.google.ortools.linearsolver.MPSolver
+import com.google.ortools.linearsolver.MPSolverParameters
 import com.google.ortools.linearsolver.MPVariable
 import io.github.bartlomiejkrawczyk.linearsolver.OptimizerDslMarker
 import io.github.bartlomiejkrawczyk.linearsolver.constraint.Constraint
@@ -17,6 +18,7 @@ import io.github.bartlomiejkrawczyk.linearsolver.solver.SolverType
 import io.github.bartlomiejkrawczyk.linearsolver.tensor.NamedTensor
 import io.github.bartlomiejkrawczyk.linearsolver.tensor.buildTensor
 import io.github.bartlomiejkrawczyk.linearsolver.utils.OptimizerStringUtils.formatDouble
+import kotlin.time.Duration
 
 public fun <T> cartesianProduct(lists: List<List<T>>): Sequence<List<T>> {
     return lists.fold(sequenceOf(emptyList())) { acc, list ->
@@ -78,6 +80,29 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
      * The number of threads to be used by the solver.
      */
     public var numThreads: Int? = null
+
+    /**
+     * Longest time to search. Without a limit, the search runs until it is conclusive.
+     *
+     * If the limit ends the search, the status is `FEASIBLE` when a solution was found and `NOT_SOLVED` otherwise.
+     */
+    public var timeLimit: Duration? = null
+        set(value) {
+            require(value == null || value.isPositive()) { "Time limit must be positive, but was $value" }
+            field = value
+        }
+
+    /**
+     * Stops once the objective is proven to be within this fraction of the best possible value.
+     *
+     * For example, 0.05 accepts a solution about 5% worse. Its status is still `OPTIMAL`.
+     * Only applies to integer problems.
+     */
+    public var relativeGap: Double? = null
+        set(value) {
+            require(value == null || value >= 0) { "Relative gap must not be negative, but was $value" }
+            field = value
+        }
 
     /**
      * Sequence number used for auto-generated variable names (x1, x2, ...).
@@ -818,10 +843,11 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
      * ```kotlin
      * constraint { 3*x1 + 2*x2 le 10 }
      * ```
+     *
+     * @throws IllegalArgumentException if [block] creates more than one constraint.
      */
     public fun constraint(block: ConstraintBuilder.() -> Constraint): Constraint {
-        val builder = ConstraintBuilder()
-        val constraint = builder.block()
+        val constraint = ConstraintBuilder().single(block)
         constraints += constraint
         return constraint
     }
@@ -835,10 +861,11 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
      *     x1 + x2 le 100
      * }
      * ```
+     *
+     * @throws IllegalArgumentException if [block] creates more than one constraint.
      */
     public operator fun String.invoke(block: ConstraintBuilder.() -> Constraint): Constraint {
-        val builder = ConstraintBuilder(this)
-        val constraint = builder.block()
+        val constraint = ConstraintBuilder(this).single(block)
         constraints += constraint
         return constraint
     }
@@ -1209,6 +1236,12 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
             numThreads?.let {
                 appendLine("  Num Threads: $it")
             }
+            timeLimit?.let {
+                appendLine("  Time Limit: $it")
+            }
+            relativeGap?.let {
+                appendLine("  Relative Gap: $it")
+            }
             appendLine("  Objective:")
             appendLine("    $objective")
             appendLine("  Variables:")
@@ -1285,6 +1318,10 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
         this.solverInstance = solverInstance
 
         numThreads?.let { solverInstance.setNumThreads(it) }
+        // OR-Tools treats 0 ms as no limit, so shorter limits are rounded up.
+        timeLimit?.takeIf { it.isFinite() }?.let {
+            solverInstance.setTimeLimit(it.inWholeMilliseconds.coerceAtLeast(1))
+        }
 
         val solverVariables = mutableMapOf<VariableName, MPVariable>()
 
@@ -1403,7 +1440,9 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
      */
     public fun solve(): Solution {
         val config = build()
-        val status = config.solver.solve()
+        val parameters = MPSolverParameters()
+        relativeGap?.let { parameters.setDoubleParam(MPSolverParameters.DoubleParam.RELATIVE_MIP_GAP, it) }
+        val status = config.solver.solve(parameters)
         this.status = status
         // Verify that the solution satisfies all constraints (when using solvers
         // others than GLOP_LINEAR_PROGRAMMING, this is highly recommended!).

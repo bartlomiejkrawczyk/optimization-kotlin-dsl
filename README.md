@@ -118,6 +118,22 @@ val (status, config) = optimize {
 }
 ```
 
+Each constraint block holds exactly one constraint. A block that creates more throws an error, because only the last one
+would be registered.
+
+### Search limits
+
+Large integer problems can take very long to solve to proven optimality. Both limits also exist in the CP-SAT DSL.
+
+```kotlin
+val solution = solve {
+    timeLimit = 30.seconds // FEASIBLE if it ends the search, or NOT_SOLVED if nothing was found
+    relativeGap = 0.05     // accept a solution within about 5% of the best possible value
+
+    // variables, constraints and objective
+}
+```
+
 ### Scheduling (CP-SAT)
 
 `cpSolve` and `cpOptimize` use Google's CP-SAT solver. All variables are integers with a limited range.

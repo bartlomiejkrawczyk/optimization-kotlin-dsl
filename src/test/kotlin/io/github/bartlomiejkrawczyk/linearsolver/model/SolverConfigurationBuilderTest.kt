@@ -12,6 +12,12 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import kotlin.random.Random
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.nanoseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTimedValue
 
 class SolverConfigurationBuilderTest {
 
@@ -167,17 +173,149 @@ class SolverConfigurationBuilderTest {
     }
 
     @Test
-    fun `constraint block should register only its result`() {
+    fun `constraint block should reject constraints it would drop`() {
         optimize {
             val x = numVar("x")
-            constraint {
-                x le 1
-                x le 5
+            val y = boolVar("y")
+            val unnamed = assertThrows<IllegalArgumentException> {
+                constraint {
+                    x le 1
+                    x le 5
+                }
             }
-            assertEquals(1, constraints.size)
+            assertTrue(unnamed.message!!.contains("x <= 1"), unnamed.message)
+
+            val named = assertThrows<IllegalArgumentException> {
+                "limits" {
+                    y or y
+                    3 ge x
+                    x eq 5
+                }
+            }
+            assertTrue(named.message!!.contains("limits: 3 >= x"), named.message)
+            assertTrue(named.message!!.contains("1 <= "), named.message)
+            assertTrue(constraints.isEmpty())
+        }
+    }
+
+    @Test
+    fun `constraint block should reject a dropped constraint before an existing one`() {
+        optimize {
+            val x = numVar("x")
+            val existing = x le 5
+            assertThrows<IllegalArgumentException> {
+                constraint {
+                    x le 1
+                    existing
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `constraint block should allow several statements for one constraint`() {
+        optimize {
+            val x = numVar("x")
+            val tight = true
+            constraint {
+                val doubled = x + x
+                if (tight) doubled le 4 else doubled le 8
+            }
             max(x)
             solve()
-            assertEquals(5.0, x.solutionValue, delta)
+            assertEquals(2.0, x.solutionValue, delta)
+        }
+    }
+
+    @Test
+    fun `empty sums should count as zero in constraints`() {
+        optimize {
+            val x = numVar("x")
+            x le emptyList<Variable>().sum() + 3
+            emptyList<Variable>().sum() le 1
+            max(x)
+            assertEquals(ResultStatus.OPTIMAL, solve().status)
+            assertEquals(3.0, x.solutionValue, delta)
+
+            emptyList<Variable>().sum() ge 1
+            assertEquals(ResultStatus.INFEASIBLE, solve().status)
+        }
+    }
+
+    // --- search limits ---
+
+    /** Finding a solution is easy, but proving that it is optimal takes far too long. */
+    private fun SolverConfigurationBuilder.hardModel() {
+        val random = Random(7)
+        val items = List(200) { boolVar("item$it") }
+        repeat(30) {
+            items.map { item -> random.nextInt(1, 1000) * item }.sum() le 30000
+        }
+        max(items.map { item -> random.nextInt(500, 1000) * item }.sum())
+    }
+
+    @Test
+    fun `time limit should end the search with the best solution so far`() {
+        optimize {
+            hardModel()
+            timeLimit = 500.milliseconds
+            val (solution, elapsed) = measureTimedValue { solve() }
+            assertEquals(ResultStatus.FEASIBLE, solution.status)
+            assertTrue(solution.objectiveValue > 0)
+            assertTrue(elapsed < 10.seconds, "took $elapsed")
+        }
+    }
+
+    @Test
+    fun `tiny and infinite time limits should be respected`() {
+        optimize {
+            hardModel()
+            timeLimit = 1.nanoseconds
+            assertTrue(solve().status != ResultStatus.OPTIMAL)
+        }
+        optimize {
+            val x = intVar("x")
+            x le 3.5
+            max(x)
+            timeLimit = Duration.INFINITE
+            assertEquals(ResultStatus.OPTIMAL, solve().status)
+        }
+    }
+
+    @Test
+    fun `relative gap should accept a solution close to the bound`() {
+        optimize {
+            hardModel()
+            timeLimit = 30.seconds
+            relativeGap = 0.5
+            val solution = solve()
+            assertEquals(ResultStatus.OPTIMAL, solution.status)
+            assertTrue(solution.config.objective.bestBound() > solution.objectiveValue + 1)
+        }
+    }
+
+    @Test
+    fun `search limits should work with a linear solver`() {
+        optimize {
+            solver(SolverType.GLOP_LINEAR_PROGRAMMING)
+            val x = numVar("x")
+            x le 3
+            max(x)
+            timeLimit = 10.seconds
+            relativeGap = 0.1
+            assertEquals(ResultStatus.OPTIMAL, solve().status)
+            assertEquals(3.0, x.solutionValue, delta)
+        }
+    }
+
+    @Test
+    fun `invalid search limits should be rejected`() {
+        optimize {
+            assertThrows<IllegalArgumentException> { timeLimit = Duration.ZERO }
+            assertThrows<IllegalArgumentException> { relativeGap = -0.1 }
+            assertThrows<IllegalArgumentException> { relativeGap = Double.NaN }
+            assertNull(timeLimit)
+            assertNull(relativeGap)
         }
     }
 
@@ -320,6 +458,8 @@ class SolverConfigurationBuilderTest {
         val text = optimize {
             solver(SolverType.GLOP)
             numThreads = 2
+            timeLimit = 3.seconds
+            relativeGap = 0.05
             val x = numVar("x", lowerBound = 0, upperBound = 4)
             val y = intVar("y", lowerBound = 1)
             val z = numVar("z", upperBound = 9)
@@ -327,7 +467,7 @@ class SolverConfigurationBuilderTest {
             max(x + z)
             toString()
         }
-        for (part in listOf("GLOP", "Num Threads: 2", "max: x + z", "0 <= x <= 4", "1 <= (int) y", "z <= 9", "cap: x + y <= 3")) {
+        for (part in listOf("GLOP", "Num Threads: 2", "Time Limit: 3s", "Relative Gap: 0.05", "max: x + z", "0 <= x <= 4", "1 <= (int) y", "z <= 9", "cap: x + y <= 3")) {
             assertTrue(part in text, "Missing '$part' in:\n$text")
         }
     }

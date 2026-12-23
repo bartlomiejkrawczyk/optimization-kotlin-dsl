@@ -814,10 +814,12 @@ public class io/github/bartlomiejkrawczyk/linearsolver/model/SolverConfiguration
 	public final fun getConstraints ()Ljava/util/List;
 	public final fun getNumThreads ()Ljava/lang/Integer;
 	public final fun getObjective ()Lio/github/bartlomiejkrawczyk/linearsolver/objective/Objective;
+	public final fun getRelativeGap ()Ljava/lang/Double;
 	public final fun getSequence ()I
 	public final fun getSolver ()Lio/github/bartlomiejkrawczyk/linearsolver/solver/SolverType;
 	public final fun getSolverInstance ()Lcom/google/ortools/linearsolver/MPSolver;
 	public final fun getStatus ()Lcom/google/ortools/linearsolver/MPSolver$ResultStatus;
+	public final fun getTimeLimit-FghU774 ()Lkotlin/time/Duration;
 	public final fun getTolerance ()D
 	public final fun getVariables ()Ljava/util/Map;
 	public final fun infixAnd (Lio/github/bartlomiejkrawczyk/linearsolver/expression/BooleanVariable;Lio/github/bartlomiejkrawczyk/linearsolver/expression/BooleanVariable;)Ljava/util/List;
@@ -867,10 +869,12 @@ public class io/github/bartlomiejkrawczyk/linearsolver/model/SolverConfiguration
 	public final fun setConstraints (Ljava/util/List;)V
 	public final fun setNumThreads (Ljava/lang/Integer;)V
 	public final fun setObjective (Lio/github/bartlomiejkrawczyk/linearsolver/objective/Objective;)V
+	public final fun setRelativeGap (Ljava/lang/Double;)V
 	public final fun setSequence (I)V
 	public final fun setSolver (Lio/github/bartlomiejkrawczyk/linearsolver/solver/SolverType;)V
 	public final fun setSolverInstance (Lcom/google/ortools/linearsolver/MPSolver;)V
 	public final fun setStatus (Lcom/google/ortools/linearsolver/MPSolver$ResultStatus;)V
+	public final fun setTimeLimit-BwNAW2A (Lkotlin/time/Duration;)V
 	public final fun setTolerance (D)V
 	public final fun setVariables (Ljava/util/Map;)V
 	public final fun solve ()Lio/github/bartlomiejkrawczyk/linearsolver/objective/Solution;
@@ -1039,11 +1043,6 @@ public class io/github/bartlomiejkrawczyk/linearsolver/tensor/NamedTensor {
 	public final fun getWildcard ()Ljava/lang/Object;
 	public final fun subTensor (Ljava/util/List;)Lio/github/bartlomiejkrawczyk/linearsolver/tensor/NamedTensor;
 	public final fun subTensor ([Ljava/lang/Object;)Lio/github/bartlomiejkrawczyk/linearsolver/tensor/NamedTensor;
-}
-
-public final class io/github/bartlomiejkrawczyk/linearsolver/tensor/NamedTensorKt {
-	public static final fun main ()V
-	public static synthetic fun main ([Ljava/lang/String;)V
 }
 
 public final class io/github/bartlomiejkrawczyk/linearsolver/utils/OptimizerStringUtils {

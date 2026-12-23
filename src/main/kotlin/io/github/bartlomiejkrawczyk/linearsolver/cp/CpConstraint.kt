@@ -82,12 +82,15 @@ internal class CpTranslation(val model: CpModel, val variables: Map<VariableName
 public open class CpConstraint internal constructor(
     /** Name given by the surrounding `"name" { }` block, if any. */
     public val name: String?,
-    private val description: String,
+    internal val description: String,
     /** Marks constraints that only compute a helper variable and can never cause a conflict. */
     internal val isDefinition: Boolean = false,
     private val translate: CpTranslation.() -> NativeConstraint,
 ) {
     private val conditions = mutableListOf<CpLiteral>()
+
+    /** The expression this constraint limits and its range, or `null` for constraints that have no such form. */
+    internal var limits: CpLimits? = null
 
     /**
      * Applies this constraint only when [condition] is true. Repeated calls add conditions.
@@ -120,6 +123,9 @@ public open class CpConstraint internal constructor(
         if (conditions.isNotEmpty()) append(" only if ${conditions.joinToString(" and ")}")
     }
 }
+
+/** Requires [expression] to lie in [range]. The smallest and largest `Long` stand for no limit. */
+internal class CpLimits(val expression: Expression, val range: LongRange)
 
 /** A linear constraint, which can also be tied to a boolean in both directions with [iff]. */
 public class CpLinearConstraint internal constructor(

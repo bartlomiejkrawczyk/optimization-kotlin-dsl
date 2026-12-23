@@ -17,6 +17,7 @@ import io.github.bartlomiejkrawczyk.linearsolver.expression.Expression
 import io.github.bartlomiejkrawczyk.linearsolver.expression.LinearExpression
 import io.github.bartlomiejkrawczyk.linearsolver.expression.VariableName
 import io.github.bartlomiejkrawczyk.linearsolver.model.OptimizerExtensions
+import io.github.bartlomiejkrawczyk.linearsolver.constraint.requirePenalty
 import io.github.bartlomiejkrawczyk.linearsolver.objective.Goal
 import io.github.bartlomiejkrawczyk.linearsolver.tensor.NamedTensor
 import io.github.bartlomiejkrawczyk.linearsolver.tensor.buildTensor
@@ -38,7 +39,17 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
     private val declared = linkedMapOf<VariableName, CpVariable>()
     private val registered = mutableListOf<CpConstraint>()
     private val hints = linkedMapOf<VariableName, Long>()
-    private var objective: Pair<Goal, Expression>? = null
+    private var mainObjective: Pair<Goal, Expression>? = null
+    private val softConstraints = mutableListOf<CpSoftConstraint>()
+
+    /** The objective given by the user together with the penalties of soft constraints. */
+    private val objective: Pair<Goal, Expression>?
+        get() {
+            if (softConstraints.isEmpty()) return mainObjective
+            val penalties = softConstraints.flatMap { soft -> soft.violations.map { it * soft.penalty } }.sum()
+            val (goal, expression) = mainObjective ?: return Goal.MIN to penalties
+            return goal to (if (goal == Goal.MIN) expression + penalties else expression - penalties)
+        }
     private var settings: SatParameters.Builder.() -> Unit = {}
     private var listener: (CpSearchControl.(CpSolution) -> Unit)? = null
     private var logListener: ((String) -> Unit)? = null
@@ -207,6 +218,12 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
             description = "$left $symbol $right",
             registerOpposite = { inBlock(name) { opposite(left, right) } },
         ) { add(linear(left), linear(right)) }
+        constraint.limits = when (symbol) {
+            "<=" -> CpLimits(left - right, Long.MIN_VALUE..0)
+            ">=" -> CpLimits(left - right, 0..Long.MAX_VALUE)
+            "=" -> CpLimits(left - right, 0L..0L)
+            else -> null
+        }
         registered += constraint
         return constraint
     }
@@ -238,7 +255,7 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
         val expression = requireWhole(this)
         return register("$expression within $range") {
             model.addLinearConstraint(linear(expression), range.first, range.last)
-        }
+        }.also { it.limits = CpLimits(expression, range) }
     }
 
     /** Requires the value to lie in [range]. */
@@ -251,6 +268,63 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
         return register("$expression one of ${allowed.asList()}") {
             model.addLinearExpressionInDomain(linear(expression), Domain.fromValues(allowed))
         }
+    }
+
+    /**
+     * Creates a constraint that may be violated, at a cost of [penalty] for each unit.
+     *
+     * The cost is added to a minimized objective and subtracted from a maximized one. Without an objective, only the
+     * penalties are minimized. The block must create one constraint with `le`, `ge`, `eq` or `within`.
+     *
+     * Example:
+     * ```kotlin
+     * val late = softly(penalty = 5) { task.end le 12 }
+     * min(cost)
+     * solve()
+     * println(late.violation) // time after 12
+     * ```
+     */
+    public fun softly(penalty: Number, name: String? = null, block: () -> CpConstraint): CpSoftConstraint {
+        val cost = requirePenalty(penalty)
+        val variablesBefore = declared.keys.toSet()
+        val constraintsBefore = registered.size
+        try {
+            val hard = inBlock(name ?: blockName, block)
+            val created = registered.drop(constraintsBefore).filterNot { it.isDefinition }
+            val limits = hard.limits
+            require(created.singleOrNull() === hard && limits != null) {
+                "A soft constraint needs a block with exactly one constraint, made with le, ge, eq or within, " +
+                        "but it created: ${created.joinToString("; ")}"
+            }
+            return relax(hard, limits, cost).also { softConstraints += it }
+        } catch (e: RuntimeException) {
+            // Leaves no part of the rejected constraint behind.
+            while (registered.size > constraintsBefore) registered.removeAt(registered.lastIndex)
+            declared.keys.retainAll(variablesBefore)
+            throw e
+        }
+    }
+
+    /** Replaces [hard] with a constraint that variables for the violation can always satisfy. */
+    private fun relax(hard: CpConstraint, limits: CpLimits, penalty: Double): CpSoftConstraint {
+        val possible = bounds(limits.expression)
+        val (above, below) = exactly("violation of $hard") {
+            val above = if (limits.range.last == Long.MAX_VALUE) 0 else Math.subtractExact(possible.last, limits.range.last)
+            val below = if (limits.range.first == Long.MIN_VALUE) 0 else Math.subtractExact(limits.range.first, possible.first)
+            above to below
+        }
+        val tooMuch = above.takeIf { it > 0 }?.let { intVar("_violation${sequence++}.above", 0..it) }
+        val tooLittle = below.takeIf { it > 0 }?.let { intVar("_violation${sequence++}.below", 0..it) }
+        var expression = limits.expression
+        if (tooMuch != null) expression -= tooMuch
+        if (tooLittle != null) expression += tooLittle
+
+        val relaxed = CpConstraint(hard.name, hard.description, isDefinition = true) {
+            model.addLinearConstraint(linear(expression), limits.range.first, limits.range.last)
+        }
+        hard.copyConditionsTo(relaxed)
+        registered[registered.indexOf(hard)] = relaxed
+        return CpSoftConstraint(relaxed, penalty, listOfNotNull(tooMuch, tooLittle))
     }
 
     /**
@@ -1063,7 +1137,7 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
         require((expression.coefficients.values + expression.constant).all { it.isFinite() }) {
             "Objective must contain only finite numbers: $expression"
         }
-        objective = goal to expression
+        mainObjective = goal to expression
     }
 
     /** Suggests a starting value, which can speed up the search. The last hint for a variable wins. */
@@ -1271,7 +1345,7 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
      * @param limit Stops after this many solutions. Without it, the list can become very large.
      */
     public fun allSolutions(limit: Int? = null): CpSolutionSet {
-        check(objective == null) { "Finding all solutions requires a model without an objective" }
+        check(objective == null) { "Finding all solutions requires a model without an objective or soft constraints" }
         require(limit == null || limit > 0) { "Limit must be positive, but was $limit" }
         val solutions = mutableListOf<CpSolution>()
         val userListener = listener
@@ -1344,7 +1418,7 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
 
     override fun toString(): String = buildString {
         appendLine("CpModelBuilder:")
-        objective?.let { (goal, expression) -> appendLine("  Objective: ${goal.name.lowercase()}: $expression") }
+        mainObjective?.let { (goal, expression) -> appendLine("  Objective: ${goal.name.lowercase()}: $expression") }
         appendLine("  Variables:")
         for (variable in declared.values) {
             when (variable) {
@@ -1356,7 +1430,9 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
             }
         }
         appendLine("  Constraints:")
-        for (constraint in registered) appendLine("    $constraint")
+        for (constraint in registered) {
+            appendLine("    ${softConstraints.find { it.relaxed === constraint } ?: constraint}")
+        }
     }
 
     public fun print() {

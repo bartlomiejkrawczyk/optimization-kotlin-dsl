@@ -48,6 +48,7 @@ public data class Solution(
     // Copied, because the builder can be changed and solved again.
     private val solvedObjective = builder.objective
     private val solvedConstraints = builder.constraints.toList()
+    private val solvedSoftConstraints = builder.softConstraints.map { it.toString() }
     private val values: Map<VariableName, Double>? =
         if (hasSolution) config.variables.associate { VariableName(it.name()) to it.solutionValue() } else null
 
@@ -56,10 +57,14 @@ public data class Solution(
 
     private fun requireObjective() {
         requireValues()
-        checkNotNull(solvedObjective) { "The model has no objective" }
+        check(config.hasObjective) { "The model has no objective" }
     }
 
-    /** Returns the final value of the objective function. Throws if there is no solution or no objective. */
+    /**
+     * Returns the final value of the objective function, including penalties of soft constraints.
+     *
+     * Throws if there is no solution or no objective.
+     */
     val objectiveValue: Double
         get() {
             requireObjective()
@@ -121,9 +126,9 @@ public data class Solution(
         return buildString {
             appendLine("Solution:")
             appendLine("  Status: $status")
-            solvedObjective?.let {
+            if (config.hasObjective) {
                 appendLine("  Objective:")
-                appendLine("    $it")
+                appendLine("    ${solvedObjective ?: "min: penalties"}")
                 if (hasSolution) appendLine("    value = $objectiveValue")
             }
             if (values == null) return@buildString
@@ -139,6 +144,7 @@ public data class Solution(
                     appendLine("      basisStatus = ${config.constraints[index].basisStatus()}")
                 }
             }
+            for (constraint in solvedSoftConstraints) appendLine("    $constraint")
         }
     }
 

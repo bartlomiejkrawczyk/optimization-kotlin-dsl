@@ -6,6 +6,8 @@ import io.github.bartlomiejkrawczyk.linearsolver.constraint.Constraint
 import io.github.bartlomiejkrawczyk.linearsolver.constraint.ConstraintBuilder
 import io.github.bartlomiejkrawczyk.linearsolver.constraint.ConstraintScope
 import io.github.bartlomiejkrawczyk.linearsolver.constraint.Relationship
+import io.github.bartlomiejkrawczyk.linearsolver.constraint.SoftConstraint
+import io.github.bartlomiejkrawczyk.linearsolver.constraint.requirePenalty
 import io.github.bartlomiejkrawczyk.linearsolver.expression.*
 import io.github.bartlomiejkrawczyk.linearsolver.objective.Goal
 import io.github.bartlomiejkrawczyk.linearsolver.objective.Objective
@@ -123,6 +125,8 @@ public open class SolverConfigurationBuilder : ConstraintScope() {
 
     private val definitions = mutableListOf<Definition>()
 
+    internal val softConstraints = mutableListOf<SoftConstraint>()
+
     private val hints = mutableMapOf<VariableName, Double>()
 
     /**
@@ -170,6 +174,7 @@ public open class SolverConfigurationBuilder : ConstraintScope() {
         constraints = mutableListOf()
         hints.clear()
         definitions.clear()
+        softConstraints.clear()
     }
 
     // -------------------------------------------------------------------------
@@ -753,6 +758,31 @@ public open class SolverConfigurationBuilder : ConstraintScope() {
         return constraint
     }
 
+    /**
+     * Creates a constraint that may be violated, at a cost of [penalty] for each unit.
+     *
+     * The cost is added to a minimized objective and subtracted from a maximized one. Without an objective, only the
+     * penalties are minimized.
+     *
+     * Example:
+     * ```kotlin
+     * val overtime = softly(penalty = 5) { hours le 40 }
+     * min(cost)
+     * solve()
+     * println(overtime.violation) // hours above 40
+     * ```
+     */
+    public fun softly(
+        penalty: Number,
+        name: String? = null,
+        block: ConstraintBuilder.() -> Constraint,
+    ): SoftConstraint {
+        val cost = requirePenalty(penalty)
+        val constraint = ConstraintBuilder(name).single(block)
+        require(constraints.none { it === constraint }) { "'$constraint' is already required by the model" }
+        return SoftConstraint(constraint, cost).also { softConstraints += it }
+    }
+
     /** Creates a constraint between two linear or quadratic expressions. */
     public fun constraint(
         left: Polynomial,
@@ -957,6 +987,9 @@ public open class SolverConfigurationBuilder : ConstraintScope() {
             for (constraint in constraints) {
                 appendLine("    $constraint")
             }
+            for (constraint in softConstraints) {
+                appendLine("    $constraint")
+            }
             for (definition in definitions) {
                 appendLine("    $definition")
             }
@@ -1000,12 +1033,14 @@ public open class SolverConfigurationBuilder : ConstraintScope() {
 
     private fun translate(
         constraints: List<Constraint> = this.constraints,
+        softConstraints: List<SoftConstraint> = this.softConstraints,
         objective: Objective? = this.objective,
         timeLimit: Duration? = this.timeLimit,
     ): LinearTranslation = LinearTranslation(
         type = solver ?: throw IllegalStateException("Choose solver"),
         variables = variables.values.toList(),
         constraints = constraints.toList(),
+        softConstraints = softConstraints.toList(),
         definitions = definitions.toList(),
         objective = objective,
         hints = hints,
@@ -1017,7 +1052,8 @@ public open class SolverConfigurationBuilder : ConstraintScope() {
     private fun bind(translation: LinearTranslation) {
         solverInstance = translation.config.solver
         for ((variable, handle) in variables.values.zip(translation.config.variables)) variable.variable = handle
-        for ((constraint, handle) in constraints.zip(translation.constraints)) {
+        val handles = translation.constraints + translation.softConstraints
+        for ((constraint, handle) in (constraints + softConstraints.map { it.constraint }).zip(handles)) {
             constraint.constraint = handle
             constraint.hasDualValues = handle != null && !translation.config.solver.isMip
         }
@@ -1029,6 +1065,10 @@ public open class SolverConfigurationBuilder : ConstraintScope() {
         status = null
         for (variable in variables.values) variable.variable = null
         for (constraint in constraints) constraint.constraint = null
+        for (soft in softConstraints) {
+            soft.constraint.constraint = null
+            soft.result = null
+        }
         objective?.objective = null
     }
 
@@ -1057,7 +1097,10 @@ public open class SolverConfigurationBuilder : ConstraintScope() {
         forgetResults()
         val translation = translate()
         val status = translation.solve(relativeGap, tolerance)
-        if (status.hasSolution) bind(translation)
+        if (status.hasSolution) {
+            bind(translation)
+            for ((soft, violation) in softConstraints.zip(translation.violations())) soft.result = violation
+        }
         this.status = status
         return Solution(
             status = status,
@@ -1093,7 +1136,8 @@ public open class SolverConfigurationBuilder : ConstraintScope() {
             val left = timeLimit?.let { it - started.elapsedNow() }
             if (left != null && !left.isPositive()) return MPSolver.ResultStatus.NOT_SOLVED
             // Without an objective, no part can be unbounded, which some solvers report as infeasible.
-            return translate(part, objective = null, timeLimit = left).solve(relativeGap = null, tolerance)
+            // Soft constraints can always be violated, so they are never part of a conflict.
+            return translate(part, softConstraints = emptyList(), objective = null, timeLimit = left).solve(relativeGap = null, tolerance)
         }
 
         val status = statusOf(all)

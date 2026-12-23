@@ -150,6 +150,26 @@ println(solution["north"]) // about 60
 On other solvers, `maxVar`, `minVar` and `absoluteVar` are available, but they are only exact when the objective pushes
 them towards the right value.
 
+### Soft constraints
+
+A soft constraint may be violated, but every unit costs a penalty. The cost is part of the objective.
+
+```kotlin
+optimize {
+    val hours = numVar("hours", lowerBound = 0)
+    val temps = numVar("temps", lowerBound = 0)
+    hours + temps ge 45
+
+    val overtime = softly(penalty = 5) { hours le 40 }
+    min(20 * hours + 28 * temps)
+    solve()
+
+    println(overtime.violation) // about 5
+}
+```
+
+The CP-SAT DSL has `softly` as well.
+
 ### Search limits and hints
 
 Large integer problems can take very long to solve to proven optimality. Both limits also exist in the CP-SAT DSL.
@@ -331,6 +351,7 @@ println(solution.objectiveValue) // 12.0
 |---|---|
 | Linear | `le`, `ge`, `eq`, `ne`, `within`, `oneOf` |
 | Conditions | `onlyIf` on any constraint, `iff` on linear ones |
+| Soft constraints | `softly` with `le`, `ge`, `eq` or `within` |
 | Boolean | `implies`, `allOf`, `noneOf`, `exactlyOne`, `atMostOne`, `atLeastOne`, `xor` |
 | Derived values | `maxOf`, `minOf`, `abs`, `product`, `quotient`, `remainder`, `element` |
 | Combinations | `allDifferent`, `allowedCombinations`, `forbiddenCombinations`, `inverse`, `automaton` |

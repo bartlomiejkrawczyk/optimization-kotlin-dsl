@@ -119,6 +119,14 @@ public final class io/github/bartlomiejkrawczyk/linearsolver/constraint/Relation
 	public static fun values ()[Lio/github/bartlomiejkrawczyk/linearsolver/constraint/Relationship;
 }
 
+public final class io/github/bartlomiejkrawczyk/linearsolver/constraint/SoftConstraint {
+	public final fun getConstraint ()Lio/github/bartlomiejkrawczyk/linearsolver/constraint/Constraint;
+	public final fun getPenalty ()D
+	public final fun getViolation ()D
+	public final fun onlyIf (Lio/github/bartlomiejkrawczyk/linearsolver/expression/BooleanLiteral;)Lio/github/bartlomiejkrawczyk/linearsolver/constraint/SoftConstraint;
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class io/github/bartlomiejkrawczyk/linearsolver/cp/CpArc {
 	public fun <init> (Ljava/lang/Object;Ljava/lang/Object;Lio/github/bartlomiejkrawczyk/linearsolver/cp/CpLiteral;)V
 	public final fun component1 ()Ljava/lang/Object;
@@ -352,6 +360,8 @@ public final class io/github/bartlomiejkrawczyk/linearsolver/cp/CpModelBuilder :
 	public final fun setNumThreads (Ljava/lang/Integer;)V
 	public final fun setRelativeGap (Ljava/lang/Double;)V
 	public final fun setTimeLimit-BwNAW2A (Lkotlin/time/Duration;)V
+	public final fun softly (Ljava/lang/Number;Ljava/lang/String;Lkotlin/jvm/functions/Function0;)Lio/github/bartlomiejkrawczyk/linearsolver/cp/CpSoftConstraint;
+	public static synthetic fun softly$default (Lio/github/bartlomiejkrawczyk/linearsolver/cp/CpModelBuilder;Ljava/lang/Number;Ljava/lang/String;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/bartlomiejkrawczyk/linearsolver/cp/CpSoftConstraint;
 	public final fun solve ()Lio/github/bartlomiejkrawczyk/linearsolver/cp/CpSolution;
 	public fun sum (Ljava/lang/Iterable;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;
 	public fun sum ([Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;
@@ -424,6 +434,13 @@ public final class io/github/bartlomiejkrawczyk/linearsolver/cp/CpSequence {
 	public final fun follows (Lio/github/bartlomiejkrawczyk/linearsolver/cp/CpInterval;Lio/github/bartlomiejkrawczyk/linearsolver/cp/CpInterval;)Lio/github/bartlomiejkrawczyk/linearsolver/cp/CpLiteral;
 	public final fun getIntervals ()Ljava/util/List;
 	public final fun getOrder ()Ljava/util/List;
+}
+
+public final class io/github/bartlomiejkrawczyk/linearsolver/cp/CpSoftConstraint {
+	public final fun getPenalty ()D
+	public final fun getViolation ()J
+	public final fun onlyIf (Lio/github/bartlomiejkrawczyk/linearsolver/cp/CpLiteral;)Lio/github/bartlomiejkrawczyk/linearsolver/cp/CpSoftConstraint;
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class io/github/bartlomiejkrawczyk/linearsolver/cp/CpSolution {
@@ -992,6 +1009,8 @@ public class io/github/bartlomiejkrawczyk/linearsolver/model/SolverConfiguration
 	public final fun setTimeLimit-BwNAW2A (Lkotlin/time/Duration;)V
 	public final fun setTolerance (D)V
 	public final fun setVariables (Ljava/util/Map;)V
+	public final fun softly (Ljava/lang/Number;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lio/github/bartlomiejkrawczyk/linearsolver/constraint/SoftConstraint;
+	public static synthetic fun softly$default (Lio/github/bartlomiejkrawczyk/linearsolver/model/SolverConfigurationBuilder;Ljava/lang/Number;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/github/bartlomiejkrawczyk/linearsolver/constraint/SoftConstraint;
 	public final fun solve ()Lio/github/bartlomiejkrawczyk/linearsolver/objective/Solution;
 	public final fun solver (Lio/github/bartlomiejkrawczyk/linearsolver/solver/SolverType;)V
 	public final fun tensorBoolVar (Ljava/util/List;Ljava/lang/String;)Lio/github/bartlomiejkrawczyk/linearsolver/tensor/NamedTensor;

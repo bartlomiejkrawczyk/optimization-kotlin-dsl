@@ -153,6 +153,27 @@ if (solution.hasSolution) println(solution.objectiveValue) // about 16
 Products of more than two variables are not supported, nor are dual values and LP export of quadratic models.
 In the CP-SAT DSL, use `product` instead.
 
+### Reading a solution
+
+A solution evaluates any expression, and keeps its values when the model is changed and solved again.
+Variables such as `x.solutionValue` always show the latest solve.
+
+```kotlin
+optimize {
+    val x = intVar("x", lowerBound = 0, upperBound = 3)
+    max(x)
+    val first = solve()
+
+    x le 2
+    solve()
+    println(first["x"])            // 3.0
+    println(first.value(2 * x + 1)) // 7.0
+    println(x.solutionValue)       // 2.0
+}
+```
+
+Constraints and the objective are optional. Without an objective, any solution that satisfies the constraints is returned.
+
 ### Models without a solution
 
 Check `solution.hasSolution` before reading values. Without a solution, `objectiveValue`, `solutionValue` and similar

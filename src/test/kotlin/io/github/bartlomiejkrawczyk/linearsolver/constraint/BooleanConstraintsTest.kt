@@ -3,6 +3,7 @@ package io.github.bartlomiejkrawczyk.linearsolver.constraint
 import com.google.ortools.linearsolver.MPSolver.ResultStatus
 import io.github.bartlomiejkrawczyk.linearsolver.expression.BooleanVariable
 import io.github.bartlomiejkrawczyk.linearsolver.model.SolverConfigurationBuilder
+import io.github.bartlomiejkrawczyk.linearsolver.optimize
 import io.github.bartlomiejkrawczyk.linearsolver.solve
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.DynamicTest
@@ -40,6 +41,10 @@ class BooleanConstraintsTest {
             for (values in assignments(size)) {
                 assertEquals(expected(values), isFeasible(values, rule), "$name for $values")
             }
+            optimize {
+                rule(List(size) { boolVar("b$it") })
+                assertEquals(1, constraints.size, "$name must register one constraint")
+            }
         }
 
     private fun block(name: String, size: Int, expected: (List<Boolean>) -> Boolean, rule: ConstraintRule): DynamicTest =
@@ -65,6 +70,10 @@ class BooleanConstraintsTest {
         builder("a notEq b", 2, differ) { it[0] notEq it[1] },
         builder("and(a, b)", 2, and) { and(it[0], it[1]) },
         builder("a and b", 2, and) { it[0] and it[1] },
+        builder("and array", 3, and) { it.toTypedArray().and() },
+        builder("and collection", 3, and) { it.and() },
+        builder("or array", 3, or) { it.toTypedArray().or() },
+        builder("or collection", 3, or) { it.or() },
         builder("or(a, b)", 2, or) { or(it[0], it[1]) },
         builder("a or b", 2, or) { it[0] or it[1] },
         builder("xor(a, b)", 2, differ) { xor(it[0], it[1]) },

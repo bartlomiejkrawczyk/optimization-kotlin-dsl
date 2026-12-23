@@ -1,13 +1,10 @@
 package io.github.bartlomiejkrawczyk.linearsolver.model
 
-import com.google.ortools.Loader
-import com.google.ortools.linearsolver.MPConstraint
 import com.google.ortools.linearsolver.MPSolver
-import com.google.ortools.linearsolver.MPSolverParameters
-import com.google.ortools.linearsolver.MPVariable
 import io.github.bartlomiejkrawczyk.linearsolver.OptimizerDslMarker
 import io.github.bartlomiejkrawczyk.linearsolver.constraint.Constraint
 import io.github.bartlomiejkrawczyk.linearsolver.constraint.ConstraintBuilder
+import io.github.bartlomiejkrawczyk.linearsolver.constraint.ConstraintScope
 import io.github.bartlomiejkrawczyk.linearsolver.constraint.Relationship
 import io.github.bartlomiejkrawczyk.linearsolver.expression.*
 import io.github.bartlomiejkrawczyk.linearsolver.objective.Goal
@@ -46,7 +43,7 @@ public fun <T> cartesianProduct(lists: List<List<T>>): Sequence<List<T>> {
  * ```
  */
 @OptimizerDslMarker
-public open class SolverConfigurationBuilder : OptimizerExtensions {
+public open class SolverConfigurationBuilder : ConstraintScope() {
 
     // -------------------------------------------------------------------------
     // Configuration properties
@@ -68,7 +65,7 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
     /**
      * The underlying OR-Tools solver instance.
      *
-     * Initialized during the build process.
+     * Set by [build], and by [solve] if there is a solution.
      */
     public var solverInstance: MPSolver? = null
 
@@ -657,182 +654,6 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
         return constraint
     }
 
-    /**
-     * Defines a constraint `y = 1 - x` representing logical NOT.
-     */
-    public fun not(x: BooleanVariable, y: BooleanVariable): Constraint {
-        val constraint = constraint {
-            y eq 1 - x
-        }
-        return constraint
-    }
-
-    /**
-     * Defines a negated equality constraint.
-     *
-     * Example:
-     * ```kotlin
-     * constraint { x1 notEq x2 }
-     * // -> x1 != x2
-     * ```
-     */
-    public infix fun BooleanVariable.notEq(other: BooleanVariable): Constraint {
-        val constraint = constraint {
-            other eq 1 - this@notEq
-        }
-        return constraint
-    }
-
-    /**
-     * Defines AND constraints for two boolean variables.
-     */
-    public fun and(
-        first: BooleanVariable,
-        second: BooleanVariable,
-    ): List<Constraint> {
-        val constraints = listOf(
-            constraint { 1.0 le first },
-            constraint { 1.0 le second },
-            constraint { 1.0 ge first + second - 1 },
-        )
-        return constraints
-    }
-
-    /** Infix version of [and]. */
-    @JvmName("infixAnd")
-    public infix fun BooleanVariable.and(
-        other: BooleanVariable,
-    ): List<Constraint> {
-        val constraints = listOf(
-            constraint { 1.0 le this@and },
-            constraint { 1.0 le other },
-            constraint { 1.0 ge this@and + other - 1 },
-        )
-        return constraints
-    }
-
-    /** Defines OR constraints for two boolean variables. */
-    public fun or(
-        first: BooleanVariable,
-        second: BooleanVariable,
-    ): List<Constraint> {
-        val constraints = listOf(
-            constraint { 1.0 ge first },
-            constraint { 1.0 ge second },
-            constraint { 1.0 le first + second },
-        )
-        return constraints
-    }
-
-    /** Infix version of [or]. */
-    @JvmName("infixOr")
-    public infix fun BooleanVariable.or(
-        other: BooleanVariable,
-    ): List<Constraint> {
-        val constraints = listOf(
-            constraint { 1.0 ge this@or },
-            constraint { 1.0 ge other },
-            constraint { 1.0 le this@or + other },
-        )
-        return constraints
-    }
-
-    /** Defines XOR constraint for two boolean variables: x1 + x2 = 1. */
-    public fun xor(
-        first: BooleanVariable,
-        second: BooleanVariable,
-    ): Constraint {
-        return constraint { first + second eq 1 }
-    }
-
-    /** Infix version of [xor]. */
-    @JvmName("infixXor")
-    public infix fun BooleanVariable.xor(
-        other: BooleanVariable,
-    ): Constraint {
-        return constraint { this@xor + other eq 1 }
-    }
-
-    /** Constrains all variables to 1 (true). */
-    @JvmName("allOfVararg")
-    public fun allOf(vararg variables: BooleanVariable): Constraint {
-        return constraint { variables.sum() eq variables.size }
-    }
-
-    /** Constrains all variables to 1 (true). */
-    public fun Array<BooleanVariable>.allOf(): Constraint {
-        return constraint { this@allOf.sum() eq size }
-    }
-
-    /** Constrains all variables to 1 (true). */
-    public fun Collection<BooleanVariable>.allOf(): Constraint {
-        return constraint { this@allOf.sum() eq size }
-    }
-
-    /** Constrains all variables to 0 (false). */
-    @JvmName("noneOfVararg")
-    public fun noneOf(vararg variables: BooleanVariable): Constraint {
-        return constraint { variables.sum() eq 0 }
-    }
-
-    /** Constrains all variables to 0 (false). */
-    public fun Array<BooleanVariable>.noneOf(): Constraint {
-        return constraint { this@noneOf.sum() eq 0 }
-    }
-
-    /** Constrains all variables to 0 (false). */
-    public fun Iterable<BooleanVariable>.noneOf(): Constraint {
-        return constraint { this@noneOf.sum() eq 0 }
-    }
-
-    /** Enforces exactly `n` variables to be 1. */
-    @JvmName("nOfVararg")
-    public fun nOf(n: Int, vararg variables: BooleanVariable): Constraint {
-        return constraint { variables.sum() eq n }
-    }
-
-    /** Enforces exactly `n` variables to be 1. */
-    public fun Array<BooleanVariable>.nOf(n: Int): Constraint {
-        return constraint { this@nOf.sum() eq n }
-    }
-
-    /** Enforces exactly `n` variables to be 1. */
-    public fun Iterable<BooleanVariable>.nOf(n: Int): Constraint {
-        return constraint { this@nOf.sum() eq n }
-    }
-
-    /** Enforces at least `n` variables to be 1. */
-    @JvmName("atLeastVararg")
-    public fun atLeast(n: Int, vararg variables: BooleanVariable): Constraint {
-        return constraint { variables.sum() ge n }
-    }
-
-    /** Enforces at least `n` variables to be 1. */
-    public fun Array<BooleanVariable>.atLeast(n: Int): Constraint {
-        return constraint { this@atLeast.sum() ge n }
-    }
-
-    /** Enforces at least `n` variables to be 1. */
-    public fun Iterable<BooleanVariable>.atLeast(n: Int): Constraint {
-        return constraint { this@atLeast.sum() ge n }
-    }
-
-    /** Enforces at most `n` variables to be 1. */
-    @JvmName("atMostVararg")
-    public fun atMost(n: Int, vararg variables: BooleanVariable): Constraint {
-        return constraint { variables.sum() le n }
-    }
-
-    /** Enforces at most `n` variables to be 1. */
-    public fun Array<BooleanVariable>.atMost(n: Int): Constraint {
-        return constraint { this@atMost.sum() le n }
-    }
-
-    /** Enforces at most `n` variables to be 1. */
-    public fun Iterable<BooleanVariable>.atMost(n: Int): Constraint {
-        return constraint { this@atMost.sum() le n }
-    }
-
     // -------------------------------------------------------------------------
     // Constraint configuration
     // -------------------------------------------------------------------------
@@ -876,216 +697,13 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
         left: Polynomial,
         right: Polynomial,
         relationship: Relationship,
-    ): Constraint {
-        val constraint = Constraint(
-            left = left,
-            right = right,
-            relationship = relationship
-        )
+    ): Constraint = add(left, relationship, right)
+
+    override fun add(left: Polynomial, relationship: Relationship, right: Polynomial): Constraint {
+        val constraint = Constraint(left = left, right = right, relationship = relationship)
         constraints += constraint
         return constraint
     }
-
-    /**
-     * Defines a "less than or equal to" constraint between two expressions.
-     *
-     * Examples:
-     * ```kotlin
-     * constraint { x1 + 2*x2 le 5 }
-     * // -> x1 + 2*x2 <= 5
-     *
-     * constraint { totalCost le budget }
-     * // -> totalCost <= budget
-     * ```
-     */
-    public infix fun Polynomial.le(value: Number): Constraint {
-        val constraint = Constraint(
-            left = this@le,
-            right = LinearExpression(constant = value.toDouble()),
-            relationship = Relationship.LESS_EQUALS,
-        )
-        constraints += constraint
-        return constraint
-    }
-
-
-    /**
-     * Defines a "less than or equal to" constraint between two expressions.
-     *
-     * Examples:
-     * ```kotlin
-     * constraint { x1 + 2*x2 le 5 }
-     * // -> x1 + 2*x2 <= 5
-     *
-     * constraint { totalCost le budget }
-     * // -> totalCost <= budget
-     * ```
-     */
-    public infix fun Polynomial.le(other: Polynomial): Constraint {
-        val constraint = Constraint(
-            left = this@le,
-            right = other,
-            relationship = Relationship.LESS_EQUALS,
-        )
-        constraints += constraint
-        return constraint
-    }
-
-
-    /**
-     * Defines a "less than or equal to" constraint between two expressions.
-     *
-     * Examples:
-     * ```kotlin
-     * constraint { x1 + 2*x2 le 5 }
-     * // -> x1 + 2*x2 <= 5
-     *
-     * constraint { totalCost le budget }
-     * // -> totalCost <= budget
-     * ```
-     */
-    public infix fun Number.le(other: Polynomial): Constraint {
-        val constraint = Constraint(
-            left = LinearExpression(constant = this@le.toDouble()),
-            right = other,
-            relationship = Relationship.LESS_EQUALS,
-        )
-        constraints += constraint
-        return constraint
-    }
-
-    /**
-     * Defines an equality constraint between two expressions.
-     *
-     * Examples:
-     * ```kotlin
-     * constraint { x1 + x2 eq 5 }
-     * // -> x1 + x2 = 5
-     *
-     * constraint { demand eq supply }
-     * // -> demand = supply
-     * ```
-     */
-    public infix fun Polynomial.eq(value: Number): Constraint {
-        val constraint = Constraint(
-            left = this@eq,
-            right = LinearExpression(constant = value.toDouble()),
-            relationship = Relationship.EQUALS,
-        )
-        constraints += constraint
-        return constraint
-    }
-
-    /**
-     * Defines an equality constraint between two expressions.
-     *
-     * Examples:
-     * ```kotlin
-     * constraint { x1 + x2 eq 5 }
-     * // -> x1 + x2 = 5
-     *
-     * constraint { demand eq supply }
-     * // -> demand = supply
-     * ```
-     */
-    public infix fun Polynomial.eq(other: Polynomial): Constraint {
-        val constraint = Constraint(
-            left = this@eq,
-            right = other,
-            relationship = Relationship.EQUALS,
-        )
-        constraints += constraint
-        return constraint
-    }
-
-    /**
-     * Defines an equality constraint between two expressions.
-     *
-     * Examples:
-     * ```kotlin
-     * constraint { x1 + x2 eq 5 }
-     * // -> x1 + x2 = 5
-     *
-     * constraint { demand eq supply }
-     * // -> demand = supply
-     * ```
-     */
-    public infix fun Number.eq(other: Polynomial): Constraint {
-        val constraint = Constraint(
-            left = LinearExpression(constant = this@eq.toDouble()),
-            right = other,
-            relationship = Relationship.EQUALS,
-        )
-        constraints += constraint
-        return constraint
-    }
-
-    /**
-     * Defines a "greater than or equal to" constraint between two expressions.
-     *
-     * Examples:
-     * ```kotlin
-     * constraint { x1 + 2*x2 ge 10 }
-     * // -> x1 + 2*x2 >= 10
-     *
-     * constraint { revenue ge cost + 1000 }
-     * // -> revenue >= cost + 1000
-     * ```
-     */
-    public infix fun Polynomial.ge(value: Number): Constraint {
-        val constraint = Constraint(
-            left = this@ge,
-            right = LinearExpression(constant = value.toDouble()),
-            relationship = Relationship.GREATER_EQUALS,
-        )
-        constraints += constraint
-        return constraint
-    }
-
-    /**
-     * Defines a "greater than or equal to" constraint between two expressions.
-     *
-     * Examples:
-     * ```kotlin
-     * constraint { x1 + 2*x2 ge 10 }
-     * // -> x1 + 2*x2 >= 10
-     *
-     * constraint { revenue ge cost + 1000 }
-     * // -> revenue >= cost + 1000
-     * ```
-     */
-    public infix fun Polynomial.ge(other: Polynomial): Constraint {
-        val constraint = Constraint(
-            left = this@ge,
-            right = other,
-            relationship = Relationship.GREATER_EQUALS,
-        )
-        constraints += constraint
-        return constraint
-    }
-
-    /**
-     * Defines a "greater than or equal to" constraint between two expressions.
-     *
-     * Examples:
-     * ```kotlin
-     * constraint { x1 + 2*x2 ge 10 }
-     * // -> x1 + 2*x2 >= 10
-     *
-     * constraint { revenue ge cost + 1000 }
-     * // -> revenue >= cost + 1000
-     * ```
-     */
-    public infix fun Number.ge(other: Polynomial): Constraint {
-        val constraint = Constraint(
-            left = LinearExpression(constant = this@ge.toDouble()),
-            right = other,
-            relationship = Relationship.GREATER_EQUALS,
-        )
-        constraints += constraint
-        return constraint
-    }
-
 
     // -------------------------------------------------------------------------
     // Objective configuration
@@ -1243,8 +861,10 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
             relativeGap?.let {
                 appendLine("  Relative Gap: $it")
             }
-            appendLine("  Objective:")
-            appendLine("    $objective")
+            objective?.let {
+                appendLine("  Objective:")
+                appendLine("    $it")
+            }
             appendLine("  Variables:")
             for (variable in variables.values) {
                 when (variable) {
@@ -1278,11 +898,7 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
     /**
      * Builds and validates the solver configuration.
      *
-     * Must contain:
-     * - At least one variable
-     * - At least one constraint
-     * - An objective
-     * - A solver type
+     * It needs at least one variable and a solver type.
      *
      * Example:
      * ```kotlin
@@ -1300,159 +916,34 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
      * @throws IllegalStateException for quadratic models, because `MPSolver` can only hold linear ones. Use [solve].
      */
     public fun build(): SolverConfiguration {
-        val (config, quadratic) = translate()
-        check(quadratic.isEmpty) { "A quadratic model cannot be built as an MPSolver. Call solve() instead." }
-        return config
-    }
-
-    /** Creates the linear part of the model, and collects the quadratic parts that [MPSolver] cannot hold. */
-    private fun translate(): Pair<SolverConfiguration, QuadraticModel> {
         forgetResults()
-        if (constraints.isEmpty()) {
-            throw IllegalStateException("At least one linear constraint configuration must be provided")
+        val translation = translate()
+        check(translation.quadratic.isEmpty) {
+            "A quadratic model cannot be built as an MPSolver. Call solve() instead."
         }
-        if (variables.isEmpty()) {
-            throw IllegalStateException("At least one variable must be provided")
-        }
-        if (objective == null) {
-            throw IllegalStateException("Objective must be provided")
-        }
-        if (solver == null) {
-            throw IllegalStateException("Choose solver")
-        }
-
-        // load native libs once
-        Loader.loadNativeLibraries()
-
-        val solverInstance = MPSolver.createSolver(solver!!.name)
-            ?: throw IllegalStateException("Could not create solver of type: $solver")
-        this.solverInstance = solverInstance
-
-        numThreads?.let { solverInstance.setNumThreads(it) }
-        // OR-Tools treats 0 ms as no limit, so shorter limits are rounded up.
-        timeLimit?.takeIf { it.isFinite() }?.let {
-            solverInstance.setTimeLimit(it.inWholeMilliseconds.coerceAtLeast(1))
-        }
-
-        val solverVariables = mutableMapOf<VariableName, MPVariable>()
-
-        for (variable in variables.values) {
-            val solverVariable = when (variable) {
-                is IntegerVariable -> {
-                    solverInstance.makeIntVar(
-                        variable.lowerBound,
-                        variable.upperBound,
-                        variable.name.value,
-                    )
-                }
-
-                is NumericVariable -> {
-                    solverInstance.makeNumVar(
-                        variable.lowerBound,
-                        variable.upperBound,
-                        variable.name.value,
-                    )
-                }
-
-                is BooleanVariable -> {
-                    solverInstance.makeBoolVar(
-                        variable.name.value,
-                    )
-                }
-
-                else -> throw IllegalStateException("Unsupported variable type: ${variable::class}")
-            }
-
-            variable.variable = solverVariable
-
-            solverVariables += variable.name to solverVariable
-        }
-
-        // OR-Tools silently ignores terms with a null variable, which would change the model.
-        fun declaredVariable(name: VariableName): MPVariable =
-            solverVariables[name] ?: throw IllegalStateException("Variable $name is used but was never declared")
-
-        val quadratic = QuadraticModel(::declaredVariable)
-        val solverConstraints = mutableListOf<MPConstraint>()
-
-        for (constraint in constraints) {
-            val expression = combine(constraint.left, constraint.right, sign = -1.0).withoutZeros()
-            val constant = -expression.constant
-
-            var lowerBound = constant
-            var upperBound = constant
-
-            when (constraint.relationship) {
-                Relationship.LESS_EQUALS -> {
-                    lowerBound = Double.NEGATIVE_INFINITY
-                }
-
-                Relationship.GREATER_EQUALS -> {
-                    upperBound = Double.POSITIVE_INFINITY
-                }
-
-                else -> {}
-            }
-
-            constraint.hasDualValues = !solverInstance.isMip && expression.quadraticCoefficients.isEmpty()
-            if (expression.quadraticCoefficients.isNotEmpty()) {
-                quadratic.addConstraint(constraint.name, expression, lowerBound, upperBound)
-                continue
-            }
-
-            val solverConstraint = if (constraint.name != null) {
-                solverInstance.makeConstraint(lowerBound, upperBound, constraint.name)
-            } else {
-                solverInstance.makeConstraint(lowerBound, upperBound)
-            }
-            constraint.constraint = solverConstraint
-
-            expression.coefficients
-                .mapKeys { (name, _) -> declaredVariable(name) }
-                .forEach { (variable, coefficient) -> solverConstraint.setCoefficient(variable, coefficient) }
-
-            solverConstraints += solverConstraint
-        }
-
-        val solverObjective = solverInstance.objective()
-        objective?.objective = solverObjective
-
-        objective?.goal?.let { goal ->
-            when (goal) {
-                Goal.MIN -> solverObjective.setMinimization()
-                Goal.MAX -> solverObjective.setMaximization()
-            }
-        }
-
-        objective?.expression
-            ?.coefficients
-            ?.mapKeys { (name, _) -> declaredVariable(name) }
-            ?.forEach { (variable, coefficient) -> solverObjective.setCoefficient(variable, coefficient) }
-        objective?.expression?.constant?.let { solverObjective.setOffset(it) }
-
-        objective?.expression
-            ?.let { combine(QuadraticExpression(), it, sign = 1.0).withoutZeros() }
-            ?.takeIf { it.quadraticCoefficients.isNotEmpty() }
-            ?.let { quadratic.setObjective(it) }
-
-        check(quadratic.isEmpty || solver == SolverType.SCIP || solver == SolverType.SCIP_MIXED_INTEGER_PROGRAMMING) {
-            "Only SCIP can solve quadratic models, but the solver is $solver"
-        }
-
-        val config = SolverConfiguration(
-            solver = solverInstance,
-            constraints = solverConstraints,
-            objective = solverObjective,
-            variables = solverVariables.values.toList(),
-        )
-        config.isQuadratic = !quadratic.isEmpty
-        return config to quadratic
+        bind(translation)
+        return translation.config
     }
 
-    private fun QuadraticExpression.withoutZeros() = copy(
-        quadraticCoefficients = quadraticCoefficients.filterValues { it != 0.0 },
-        coefficients = coefficients.filterValues { it != 0.0 },
+    private fun translate(): LinearTranslation = LinearTranslation(
+        type = solver ?: throw IllegalStateException("Choose solver"),
+        variables = variables.values.toList(),
+        constraints = constraints.toList(),
+        objective = objective,
+        timeLimit = timeLimit,
+        numThreads = numThreads,
     )
+
+    /** Makes the results in [translation] readable through the variables, constraints and objective. */
+    private fun bind(translation: LinearTranslation) {
+        solverInstance = translation.config.solver
+        for ((variable, handle) in variables.values.zip(translation.config.variables)) variable.variable = handle
+        for ((constraint, handle) in constraints.zip(translation.constraints)) {
+            constraint.constraint = handle
+            constraint.hasDualValues = handle != null && !translation.config.solver.isMip
+        }
+        objective?.objective = translation.config.objective
+    }
 
     /** Makes results unreadable. OR-Tools would return 0 for them, which looks like a real value. */
     private fun forgetResults() {
@@ -1464,6 +955,9 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
 
     /**
      * Solves the optimization problem defined in this builder.
+     *
+     * The model can be changed and solved again. Variables then hold the latest values, while earlier [Solution]s keep
+     * theirs. Without an objective, any solution that satisfies the constraints is returned.
      *
      * Example:
      * ```kotlin
@@ -1478,48 +972,18 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
      *
      *     solver = SolverType.GLOP_LINEAR_PROGRAMMING
      * }.solve()
+     * ```
      */
     public fun solve(): Solution {
-        var solved = false
-        val (status, config) = try {
-            val (config, quadratic) = translate()
-            val status = if (quadratic.isEmpty) {
-                solveLinear(config.solver)
-            } else {
-                quadratic.solve(config.solver, timeLimit, relativeGap, numThreads)
-            }
-            solved = status.hasSolution
-            status to config
-        } finally {
-            if (!solved) forgetResults()
-        }
+        forgetResults()
+        val translation = translate()
+        val status = translation.solve(relativeGap, tolerance)
+        if (status.hasSolution) bind(translation)
         this.status = status
         return Solution(
             status = status,
-            config = config,
+            config = translation.config,
             builder = this,
         )
-    }
-
-    private fun solveLinear(solverInstance: MPSolver): MPSolver.ResultStatus {
-        val parameters = MPSolverParameters()
-        relativeGap?.let { parameters.setDoubleParam(MPSolverParameters.DoubleParam.RELATIVE_MIP_GAP, it) }
-        val status = try {
-            solverInstance.solve(parameters)
-        } catch (exception: IllegalArgumentException) {
-            // The Java enum lacks some statuses, which SAT returns for unbounded models.
-            throw IllegalStateException(
-                "$solver could not solve the model and returned an unknown status. " +
-                        "The model may be unbounded: check the bounds of its variables.",
-                exception,
-            )
-        }
-        // Verify that the solution satisfies all constraints (when using solvers
-        // others than GLOP_LINEAR_PROGRAMMING, this is highly recommended!).
-        // Without a solution there is nothing to verify, and the native call would crash the JVM.
-        if (status.hasSolution) {
-            solverInstance.verifySolution(/* tolerance= */ tolerance, /* log_errors= */ true)
-        }
-        return status
     }
 }

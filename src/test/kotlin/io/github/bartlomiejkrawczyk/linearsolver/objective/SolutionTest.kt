@@ -5,6 +5,7 @@ import com.google.ortools.linearsolver.MPSolver.ResultStatus
 import io.github.bartlomiejkrawczyk.linearsolver.constraint.Constraint
 import io.github.bartlomiejkrawczyk.linearsolver.constraint.Relationship
 import io.github.bartlomiejkrawczyk.linearsolver.expression.LinearExpression
+import io.github.bartlomiejkrawczyk.linearsolver.expression.Variable
 import io.github.bartlomiejkrawczyk.linearsolver.optimize
 import io.github.bartlomiejkrawczyk.linearsolver.solve
 import io.github.bartlomiejkrawczyk.linearsolver.solver.SolverType
@@ -26,7 +27,7 @@ class SolutionTest {
             max(x)
         }
         assertTrue(solution.optimal)
-        assertEquals(3, solution["x"].integerValue)
+        assertEquals(3.0, solution["x"])
         assertThrows<IllegalArgumentException> { solution["missing"] }
     }
 
@@ -132,7 +133,9 @@ class SolutionTest {
                 assertThrows<IllegalStateException> { x.solutionValue }
                 assertThrows<IllegalStateException> { x.integerValue }
                 assertThrows<IllegalStateException> { x.booleanValue }
-                assertThrows<IllegalStateException> { solution["x"].solutionValue }
+                assertThrows<IllegalStateException> { solution["x"] }
+                assertThrows<IllegalStateException> { solution.bestBound }
+                assertThrows<IllegalStateException> { solution.value(x) }
                 assertThrows<IllegalStateException> { low.dualValue }
                 assertThrows<IllegalStateException> { low.basisStatus }
                 assertFalse("value =" in solution.toString())
@@ -165,6 +168,94 @@ class SolutionTest {
             solve()
             assertThrows<IllegalStateException> { limit.dualValue }
             assertThrows<IllegalStateException> { limit.basisStatus }
+        }
+    }
+
+    /** Keeps the example in README.md correct. */
+    @Test
+    fun `readme example should work`() {
+        optimize {
+            val x = intVar("x", lowerBound = 0, upperBound = 3)
+            max(x)
+            val first = solve()
+
+            x le 2
+            solve()
+            assertEquals(3.0, first["x"])
+            assertEquals(7.0, first.value(2 * x + 1))
+            assertEquals(2.0, x.solutionValue)
+        }
+    }
+
+    @Test
+    fun `solution should evaluate expressions`() {
+        optimize {
+            val x = intVar("x")
+            val y = intVar("y", upperBound = 2)
+            x le 3
+            max(x + y)
+            val solution = solve()
+            assertEquals(3.0, solution.value(x), delta)
+            assertEquals(7.0, solution.value(2 * x + 1), delta)
+            assertEquals(15.0, solution.value(x * x + x * y), delta)
+            assertThrows<IllegalArgumentException> { solution.value(x + 1.x("missing")) }
+        }
+    }
+
+    @Test
+    fun `solution should not change when the model is solved again`() {
+        for (type in listOf(SolverType.SCIP, SolverType.GLOP)) {
+            optimize {
+                solver(type)
+                val x = numVar("x", lowerBound = 0)
+                x le 3
+                max(x)
+                val first = solve()
+                val text = first.toString()
+                assertEquals(3.0, first.bestBound, delta)
+
+                x le 2
+                min(-5 * x)
+                solve()
+                assertEquals(2.0, x.solutionValue, delta)
+                assertEquals(3.0, first["x"], delta)
+                assertEquals(3.0, first.value(x), delta)
+                assertEquals(3.0, first.objectiveValue, delta)
+                assertEquals(3.0, first.bestBound, delta)
+                assertEquals(text, first.toString())
+
+                clear()
+                assertEquals(text, first.toString())
+            }
+        }
+    }
+
+    /** Without protection, the garbage collector frees the solver, and reading the variables crashes the JVM. */
+    @Test
+    fun `variables should stay readable after the solution is gone`() {
+        repeat(5) {
+            val kept = (1..20).map { value ->
+                lateinit var x: Variable
+                lateinit var limit: Constraint
+                lateinit var goal: Objective
+                solve {
+                    solver(SolverType.GLOP)
+                    x = numVar("x")
+                    limit = x le value
+                    goal = max(x)
+                }
+                Triple(x, limit, goal)
+            }
+            System.gc()
+            Thread.sleep(50)
+            // Reuses memory that was freed.
+            repeat(20) { solve { max(numVar("y", upperBound = 7777)) } }
+            for ((index, results) in kept.withIndex()) {
+                val (x, limit, goal) = results
+                assertEquals(index + 1.0, x.solutionValue, delta)
+                assertEquals(1.0, limit.dualValue, delta)
+                assertEquals(index + 1.0, goal.value, delta)
+            }
         }
     }
 }

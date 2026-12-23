@@ -33,18 +33,21 @@ The linear DSL first collects a plain Kotlin model, then translates it to OR-Too
 
 1. **Entry points** (`OptimizerDSL.kt`): `solve { }` runs the block, then builds, solves and returns a `Solution`. `optimize { }` only runs the block and returns its value, so the caller must call `solve()` inside it. This allows reading `solutionValue`s or solving repeatedly within the block.
 2. **Collection** (`model/SolverConfigurationBuilder.kt`): the DSL receiver, holding mutable `variables`, `constraints` and a single `objective` (the last one set wins).
-3. **Translation** (`SolverConfigurationBuilder.build()`): the only place that loads the native libraries and creates `MPSolver` objects. It writes the native handles back into the model (`Variable.variable`, `Constraint.constraint`, `Objective.objective`). `solutionValue`, `dualValue` and similar throw while the handles are missing, so a solve without a solution clears them: OR-Tools would return 0. A new variable type must be handled in its `when`.
+3. **Translation** (`model/LinearTranslation.kt`): the only place that loads the native libraries and creates `MPSolver` objects. It never changes the model it is given. A new variable type must be handled in its `when`.
+4. **Binding** (`SolverConfigurationBuilder.bind()`): writes the native handles back into the model (`Variable.variable`, `Constraint.constraint`, `Objective.objective`), only after `build()` or a solve with a solution. `solutionValue`, `dualValue` and similar throw while the handles are missing, because OR-Tools would return 0.
+
+`Solution` copies its values, so it survives later changes and solves; variables show the latest solve.
 
 **Expressions** (`expression/`): `Expression` is a map of `VariableName` to coefficient plus a constant. `Variable` and `Parameter` (coefficient × variable) override the operators to avoid building a `LinearExpression` where possible, so operator changes usually have to be made in all of them. Operators with a `Number` on the left live in `OptimizerExtensions`, which all DSL builders implement. Variables are identified by name, so names must be unique within a builder.
 
 **Quadratic models**: `Expression * Expression` gives a `QuadraticExpression`. It shares only `Polynomial` with `Expression`, so linear-only code rejects it at compile time instead of dropping its products. Constraints and objectives accept any `Polynomial`. `MPSolver` cannot hold products, so `model/QuadraticModel.kt` keeps them, joins them with the exported linear part in `solve()`, and loads the result back. The public `build()` throws for such models.
 
-**Constraint scopes**: the operators `le`, `eq`, `ge` and the boolean helpers (`and`, `or`, `nOf`, …) exist twice, with different semantics:
+**Constraint scopes**: the operators `le`, `eq`, `ge` and the boolean helpers (`and`, `or`, `nOf`, …) live once in `ConstraintScope`, and act through its `add`:
 
-- In `SolverConfigurationBuilder` they register the constraint immediately.
-- In `ConstraintBuilder` (inside `constraint { }` or `"name" { }`) they only create a `Constraint`; the block's return value is registered, and creating any other constraint in the block throws. New helpers must therefore create exactly one constraint, through `le`, `eq` or `ge`.
+- In `SolverConfigurationBuilder` it registers the constraint immediately.
+- In `ConstraintBuilder` (inside `constraint { }` or `"name" { }`) it only creates a `Constraint`; the block's return value is registered, and creating any other constraint in the block throws. New helpers must therefore create exactly one constraint, through `le`, `eq` or `ge`.
 
-Keep both versions in sync when adding a helper. `Expression.to(Goal)` is likewise defined in both the main builder and `ObjectiveBuilder`.
+`Expression.to(Goal)` is still defined in both the main builder and `ObjectiveBuilder`.
 
 **Tensors** (`tensor/NamedTensor.kt`): nested maps indexed by named keys, used both for data (with `defaultValueProvider` for missing cells) and for variables created by `vector*Var` / `tensor*Var`. `subTensor` slices, using the `wildcard` key to keep a dimension.
 
@@ -63,5 +66,7 @@ Keep both versions in sync when adding a helper. `Expression.to(Goal)` is likewi
 - `CpSolver.setBestBoundCallback` crashes the JVM in OR-Tools 9.15, even from plain Java, so it is not offered.
 
 ## Native code hazards
+
+Native variables, constraints and objectives become dangling pointers when Java collects their `MPSolver`. `LinearTranslation` keeps the solver alive while any of them is reachable; do the same for new kinds of handles.
 
 OR-Tools does not guard against misuse: `verifySolution` without a solution segfaults the JVM, and null variables are silently ignored, HiGHS ignores quadratic objectives, PDLP ignores integrality, and SCIP reports unbounded quadratic objectives as optimal with a value near 1e20. Validate on the Kotlin side before calling into it.

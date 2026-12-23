@@ -1,7 +1,7 @@
 package io.github.bartlomiejkrawczyk.linearsolver.objective
 
 import com.google.ortools.linearsolver.MPSolver
-import io.github.bartlomiejkrawczyk.linearsolver.expression.Variable
+import io.github.bartlomiejkrawczyk.linearsolver.expression.Polynomial
 import io.github.bartlomiejkrawczyk.linearsolver.expression.VariableName
 import io.github.bartlomiejkrawczyk.linearsolver.model.OrToolsConfiguration
 import io.github.bartlomiejkrawczyk.linearsolver.model.SolverConfiguration
@@ -9,6 +9,8 @@ import io.github.bartlomiejkrawczyk.linearsolver.model.SolverConfigurationBuilde
 
 /**
  * Represents the result of solving an optimization problem.
+ *
+ * It keeps its values when the model is changed and solved again.
  *
  * Provides access to solver status, configuration, and utility methods
  * for inspecting or exporting the solution.
@@ -43,21 +45,54 @@ public data class Solution(
     val hasSolution: Boolean
         get() = status.hasSolution
 
-    /** Returns the final value of the objective function. Throws if there is no solution. */
+    // Copied, because the builder can be changed and solved again.
+    private val solvedObjective = builder.objective
+    private val solvedConstraints = builder.constraints.toList()
+    private val values: Map<VariableName, Double>? =
+        if (hasSolution) config.variables.associate { VariableName(it.name()) to it.solutionValue() } else null
+
+    private fun requireValues(): Map<VariableName, Double> =
+        values ?: throw IllegalStateException("There is no solution: status is $status")
+
+    private fun requireObjective() {
+        requireValues()
+        checkNotNull(solvedObjective) { "The model has no objective" }
+    }
+
+    /** Returns the final value of the objective function. Throws if there is no solution or no objective. */
     val objectiveValue: Double
         get() {
-            check(hasSolution) { "There is no solution: status is $status" }
+            requireObjective()
             return config.objective.value()
         }
 
+    /** Best proven limit of the objective. Throws if there is no solution or no objective. */
+    val bestBound: Double
+        get() {
+            requireObjective()
+            // Continuous solvers do not report a bound, but an optimal value is its own bound.
+            return if (optimal && !config.solver.isMip) objectiveValue else config.objective.bestBound()
+        }
+
+    /** Returns the value of a variable by its name. Throws if there is no solution. */
+    public operator fun get(variableName: String): Double = valueOf(VariableName(variableName))
+
     /**
-     * Retrieves a variable by its name.
+     * Evaluates a linear or quadratic expression in this solution. Throws if there is none.
+     *
+     * Example:
+     * ```kotlin
+     * println(solution.value(3 * x + y))
+     * ```
      */
-    public operator fun get(variableName: String): Variable {
-        val variableName = VariableName(variableName)
-        return builder.variables[variableName]
-            ?: throw IllegalArgumentException("Unknown variable $variableName")
-    }
+    public fun value(expression: Polynomial): Double =
+        expression.coefficients.entries.sumOf { (name, coefficient) -> coefficient * valueOf(name) } +
+                expression.quadraticCoefficients.entries.sumOf { (pair, coefficient) ->
+                    coefficient * valueOf(pair.first) * valueOf(pair.second)
+                } + expression.constant
+
+    private fun valueOf(name: VariableName): Double =
+        requireValues()[name] ?: throw IllegalArgumentException("Unknown variable $name")
 
     /**
      * Exports the model in LP text format.
@@ -82,21 +117,22 @@ public data class Solution(
         return buildString {
             appendLine("Solution:")
             appendLine("  Status: $status")
-            appendLine("  Objective:")
-            appendLine("    ${builder.objective}")
-            if (!hasSolution) return@buildString
-            appendLine("    value = $objectiveValue")
-            appendLine("  Variables:")
-            for (variable in config.variables) {
-                appendLine("    ${variable.name()} = ${variable.solutionValue()}")
+            solvedObjective?.let {
+                appendLine("  Objective:")
+                appendLine("    $it")
+                if (hasSolution) appendLine("    value = $objectiveValue")
             }
+            if (values == null) return@buildString
+            appendLine("  Variables:")
+            for ((name, value) in values) appendLine("    $name = $value")
             appendLine("  Constraints:")
             val isContinuous = !config.solver.isMip
-            for (constraint in builder.constraints) {
+            for ((index, constraint) in solvedConstraints.withIndex()) {
                 appendLine("    $constraint")
                 if (isContinuous) {
-                    appendLine("      dualValue = ${constraint.dualValue}")
-                    appendLine("      basisStatus = ${constraint.basisStatus}")
+                    // Continuous solvers accept only linear constraints, so none is missing from the configuration.
+                    appendLine("      dualValue = ${config.constraints[index].dualValue()}")
+                    appendLine("      basisStatus = ${config.constraints[index].basisStatus()}")
                 }
             }
         }

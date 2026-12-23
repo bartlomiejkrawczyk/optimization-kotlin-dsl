@@ -16,9 +16,11 @@ import io.github.bartlomiejkrawczyk.linearsolver.OptimizerDslMarker
 import io.github.bartlomiejkrawczyk.linearsolver.expression.Expression
 import io.github.bartlomiejkrawczyk.linearsolver.expression.LinearExpression
 import io.github.bartlomiejkrawczyk.linearsolver.expression.VariableName
+import io.github.bartlomiejkrawczyk.linearsolver.expression.valueWith
 import io.github.bartlomiejkrawczyk.linearsolver.model.OptimizerExtensions
 import io.github.bartlomiejkrawczyk.linearsolver.constraint.requirePenalty
 import io.github.bartlomiejkrawczyk.linearsolver.objective.Goal
+import io.github.bartlomiejkrawczyk.linearsolver.objective.RankedGoal
 import io.github.bartlomiejkrawczyk.linearsolver.tensor.NamedTensor
 import io.github.bartlomiejkrawczyk.linearsolver.tensor.buildTensor
 import kotlin.time.Duration
@@ -39,16 +41,17 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
     private val declared = linkedMapOf<VariableName, CpVariable>()
     private val registered = mutableListOf<CpConstraint>()
     private val hints = linkedMapOf<VariableName, Long>()
-    private var mainObjective: Pair<Goal, Expression>? = null
+    private var userGoals: List<RankedGoal<Expression>> = emptyList()
     private val softConstraints = mutableListOf<CpSoftConstraint>()
 
-    /** The objective given by the user together with the penalties of soft constraints. */
-    private val objective: Pair<Goal, Expression>?
+    /** The goals given by the user, with the penalties of soft constraints in the first. Empty without an objective. */
+    private val goals: List<RankedGoal<Expression>>
         get() {
-            if (softConstraints.isEmpty()) return mainObjective
+            if (softConstraints.isEmpty()) return userGoals
             val penalties = softConstraints.flatMap { soft -> soft.violations.map { it * soft.penalty } }.sum()
-            val (goal, expression) = mainObjective ?: return Goal.MIN to penalties
-            return goal to (if (goal == Goal.MIN) expression + penalties else expression - penalties)
+            val first = userGoals.firstOrNull() ?: return listOf(RankedGoal(Goal.MIN, penalties, allowedLoss = 0.0))
+            val total = if (first.goal == Goal.MIN) first.expression + penalties else first.expression - penalties
+            return listOf(RankedGoal(first.goal, total, first.allowedLoss)) + userGoals.drop(1)
         }
     private var settings: SatParameters.Builder.() -> Unit = {}
     private var listener: (CpSearchControl.(CpSolution) -> Unit)? = null
@@ -324,7 +327,7 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
         }
         hard.copyConditionsTo(relaxed)
         registered[registered.indexOf(hard)] = relaxed
-        return CpSoftConstraint(relaxed, penalty, listOfNotNull(tooMuch, tooLittle))
+        return CpSoftConstraint(relaxed, penalty, tooMuch, tooLittle, limits)
     }
 
     /**
@@ -1134,10 +1137,33 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
     }
 
     private fun setObjective(goal: Goal, expression: Expression) {
-        require((expression.coefficients.values + expression.constant).all { it.isFinite() }) {
-            "Objective must contain only finite numbers: $expression"
-        }
-        mainObjective = goal to expression
+        userGoals = listOf(RankedGoal(goal, requireFinite(expression), allowedLoss = 0.0))
+    }
+
+    /**
+     * Sets several goals, from the most to the least important. Replaces any earlier objective.
+     *
+     * The model is solved once for each goal, and each solve keeps the results of the goals before it. A later goal
+     * can only worsen an earlier one by its `allowedLoss`. All goals but the last need whole coefficients, and with
+     * [softly] whole penalties as well, because penalties belong to the first goal.
+     *
+     * [timeLimit] covers all goals together. If it ends the search, the best solution so far is returned as `FEASIBLE`.
+     * An [onSolution] listener is called for every goal, and stopping the search also skips the remaining goals.
+     *
+     * Example:
+     * ```kotlin
+     * rankedGoals {
+     *     min(cost, allowedLoss = 100)
+     *     min(lateness)
+     * }
+     * println(solve().goalValues)
+     * ```
+     */
+    public fun rankedGoals(block: CpRankedGoalsBuilder.() -> Unit) {
+        val newGoals = CpRankedGoalsBuilder().apply(block).goals.toList()
+        require(newGoals.isNotEmpty()) { "Ranked goals need at least one goal" }
+        newGoals.dropLast(1).forEach { requireWhole(it.expression) }
+        userGoals = newGoals
     }
 
     /** Suggests a starting value, which can speed up the search. The last hint for a variable wins. */
@@ -1196,15 +1222,29 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
         strategies += { model.addDecisionStrategy(terms.map { linear(it) }, variableSelection, valueSelection) }
     }
 
-    /** Translates the model to CP-SAT without solving it. */
-    public fun build(): CpModel = translate().model
+    /**
+     * Translates the model to CP-SAT without solving it.
+     *
+     * @throws IllegalStateException for several [rankedGoals], because a `CpModel` holds only one. Use [solve].
+     */
+    public fun build(): CpModel {
+        check(userGoals.size <= 1) { "A CpModel cannot hold several ranked goals. Call solve() instead." }
+        return translate().model
+    }
 
-    private fun translate(): CpTranslation {
+    private fun translate(
+        goal: RankedGoal<Expression>? = goals.firstOrNull(),
+        goalLimits: List<CpLimits> = emptyList(),
+        hints: Map<VariableName, Long> = this.hints,
+    ): CpTranslation {
         val translation = declareVariables()
         for (constraint in registered) constraint.addTo(translation)
         for ((name, value) in hints) translation.model.addHint(translation.variable(name), value)
         for (strategy in strategies) translation.strategy()
-        objective?.let { (goal, expression) -> translation.addObjective(goal, expression) }
+        for (limit in goalLimits) {
+            translation.model.addLinearConstraint(translation.linear(limit.expression), limit.range.first, limit.range.last)
+        }
+        goal?.let { translation.addObjective(it.goal, it.expression) }
         return translation
     }
 
@@ -1246,21 +1286,93 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
      * @throws IllegalStateException if the model is invalid.
      */
     public fun solve(): CpSolution {
-        val translation = translate()
-        val (solver, status) = search(translation, listener)
-        if (status != CpSolverStatus.OPTIMAL && status != CpSolverStatus.FEASIBLE) {
-            return CpSolution(status, values = null, objective = null, bound = null, statistics = solver.statistics())
+        val started = TimeSource.Monotonic.markNow()
+        val goals = goals
+        // All but the last goal become constraints.
+        goals.dropLast(1).forEach { requireWhole(it.expression) }
+        val limits = mutableListOf<CpLimits>()
+        var statistics = CpStatistics(Duration.ZERO, branches = 0, conflicts = 0)
+        var values: Map<VariableName, Long>? = null
+        var bound: Double? = null
+        var finalStatus = CpSolverStatus.OPTIMAL
+
+        // A model without goals is solved once as well.
+        for (index in 0..maxOf(0, goals.lastIndex)) {
+            val goal = goals.getOrNull(index)
+            val left = timeLimit?.let { it - started.elapsedNow() }
+            val previous = values
+            if (previous != null && left != null && !left.isPositive()) {
+                finalStatus = CpSolverStatus.FEASIBLE
+                break
+            }
+
+            var stopped = false
+            val stoppable = listener?.let { listener ->
+                val wrapped: CpSearchControl.(CpSolution) -> Unit = { solution ->
+                    CpSearchControl {
+                        stopped = true
+                        stop()
+                    }.listener(solution)
+                }
+                wrapped
+            }
+            val translation = translate(goal, limits, hints + previous.orEmpty())
+            val (solver, status) = search(translation, stoppable, left, goals, firstGoalBound = bound)
+            statistics += solver.statistics()
+
+            if (status != CpSolverStatus.OPTIMAL && status != CpSolverStatus.FEASIBLE) {
+                if (previous == null) return CpSolution(status, values = null, goalValues = null, bound = null, statistics)
+                finalStatus = CpSolverStatus.FEASIBLE
+                break
+            }
+
+            val found = translation.values { solver.value(it) }
+            if (goal != null && index == 0) bound = solver.bestObjectiveBound()
+            if (status != CpSolverStatus.OPTIMAL) {
+                finalStatus = CpSolverStatus.FEASIBLE
+                if (previous == null || goal == null || !isWorse(goal, found, previous)) values = found
+                break
+            }
+            values = found
+            if (index < goals.lastIndex && goal != null) {
+                if (stopped) {
+                    finalStatus = CpSolverStatus.FEASIBLE
+                    break
+                }
+                limits += limit(goal, found)
+            }
         }
 
-        val values = translation.variables.mapValues { (_, variable) -> solver.value(variable) }
-        for ((name, variable) in declared) variable.solution = values[name]
-        return CpSolution(
-            status = status,
-            values = values,
-            objective = objective?.let { solver.objectiveValue() },
-            bound = objective?.let { solver.bestObjectiveBound() },
-            statistics = solver.statistics(),
-        )
+        val best = checkNotNull(values)
+        for ((name, variable) in declared) variable.solution = best[name]
+        return CpSolution(finalStatus, best, goals.map { it.valueIn(best) }, bound, statistics)
+    }
+
+    /** Keeps later goals from worsening [goal] by more than its allowed loss. */
+    private fun limit(goal: RankedGoal<Expression>, values: Map<VariableName, Long>): CpLimits =
+        exactly("limit of ${goal.expression}") {
+            val value = goal.expression.wholeValue(values)
+            val loss = goal.allowedLoss.toLong()
+            val range = when (goal.goal) {
+                Goal.MIN -> Long.MIN_VALUE..Math.addExact(value, loss)
+                Goal.MAX -> Math.subtractExact(value, loss)..Long.MAX_VALUE
+            }
+            CpLimits(goal.expression, range)
+        }
+
+    private fun isWorse(goal: RankedGoal<Expression>, new: Map<VariableName, Long>, old: Map<VariableName, Long>): Boolean {
+        val difference = goal.valueIn(new) - goal.valueIn(old)
+        return if (goal.goal == Goal.MIN) difference > 0 else difference < 0
+    }
+
+    private fun RankedGoal<Expression>.valueIn(values: Map<VariableName, Long>): Double =
+        expression.valueWith { values.getValue(it).toDouble() }
+
+    /** Reads all variables, and lowers violations of soft constraints to their real size. */
+    private fun CpTranslation.values(read: (IntVar) -> Long): Map<VariableName, Long> {
+        val values = variables.mapValuesTo(linkedMapOf()) { (_, variable) -> read(variable) }
+        for (soft in softConstraints) soft.tighten(values)
+        return values
     }
 
     private fun CpSolver.statistics() = CpStatistics(wallTime().seconds, numBranches(), numConflicts())
@@ -1269,6 +1381,8 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
         translation: CpTranslation,
         listener: (CpSearchControl.(CpSolution) -> Unit)?,
         limit: Duration? = timeLimit,
+        goals: List<RankedGoal<Expression>> = emptyList(),
+        firstGoalBound: Double? = null,
         configure: SatParameters.Builder.() -> Unit = {},
     ): Pair<CpSolver, CpSolverStatus> {
         for (variable in declared.values) variable.solution = null
@@ -1290,7 +1404,7 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
 
         val status =
             if (listener == null) solver.solve(translation.model)
-            else solver.solve(translation.model, ListenerCallback(listener, translation, guard))
+            else solver.solve(translation.model, ListenerCallback(listener, translation, guard, goals, firstGoalBound))
         guard.failure?.let { throw it }
 
         check(status != CpSolverStatus.MODEL_INVALID) {
@@ -1322,15 +1436,18 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
         private val listener: CpSearchControl.(CpSolution) -> Unit,
         private val translation: CpTranslation,
         private val guard: CallbackGuard,
+        private val goals: List<RankedGoal<Expression>>,
+        private val firstGoalBound: Double?,
     ) : CpSolverSolutionCallback() {
 
         override fun onSolutionCallback() {
             guard.run {
+                val values = translation.values { value(it) }
                 val solution = CpSolution(
                     status = CpSolverStatus.FEASIBLE,
-                    values = translation.variables.mapValues { (_, variable) -> value(variable) },
-                    objective = objective?.let { objectiveValue() },
-                    bound = objective?.let { bestObjectiveBound() },
+                    values = values,
+                    goalValues = goals.map { it.valueIn(values) },
+                    bound = if (goals.isEmpty()) null else firstGoalBound ?: bestObjectiveBound(),
                 )
                 CpSearchControl { stopSearch() }.listener(solution)
             }
@@ -1345,7 +1462,7 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
      * @param limit Stops after this many solutions. Without it, the list can become very large.
      */
     public fun allSolutions(limit: Int? = null): CpSolutionSet {
-        check(objective == null) { "Finding all solutions requires a model without an objective or soft constraints" }
+        check(goals.isEmpty()) { "Finding all solutions requires a model without an objective or soft constraints" }
         require(limit == null || limit > 0) { "Limit must be positive, but was $limit" }
         val solutions = mutableListOf<CpSolution>()
         val userListener = listener
@@ -1418,7 +1535,11 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
 
     override fun toString(): String = buildString {
         appendLine("CpModelBuilder:")
-        mainObjective?.let { (goal, expression) -> appendLine("  Objective: ${goal.name.lowercase()}: $expression") }
+        if (userGoals.size == 1) appendLine("  Objective: ${userGoals.single()}")
+        if (userGoals.size > 1) {
+            appendLine("  Ranked goals:")
+            for (goal in userGoals) appendLine("    $goal")
+        }
         appendLine("  Variables:")
         for (variable in declared.values) {
             when (variable) {

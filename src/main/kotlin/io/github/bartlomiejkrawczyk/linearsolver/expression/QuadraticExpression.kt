@@ -54,6 +54,13 @@ internal fun combine(left: Polynomial, right: Polynomial, sign: Double): Quadrat
     constant = left.constant + sign * right.constant,
 )
 
+/** Evaluates the expression, given the value of each variable. */
+internal fun Polynomial.valueWith(valueOf: (VariableName) -> Double): Double =
+    coefficients.entries.sumOf { (name, coefficient) -> coefficient * valueOf(name) } +
+            quadraticCoefficients.entries.sumOf { (pair, coefficient) ->
+                coefficient * valueOf(pair.first) * valueOf(pair.second)
+            } + constant
+
 private fun <K> merge(left: Map<K, Double>, right: Map<K, Double>, sign: Double): Map<K, Double> {
     val result = left.toMutableMap()
     for ((key, value) in right) result[key] = (result[key] ?: 0.0) + sign * value

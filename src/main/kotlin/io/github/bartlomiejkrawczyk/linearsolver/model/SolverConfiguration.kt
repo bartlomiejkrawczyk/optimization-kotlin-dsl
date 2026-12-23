@@ -33,4 +33,10 @@ public open class SolverConfiguration(
 
     /** Whether [objective] has a meaning, which penalties of soft constraints are enough for. */
     internal var hasObjective: Boolean = true
+
+    /** Final value of each ranked goal, or `null` without ranked goals. */
+    internal var goalValues: List<Double>? = null
+
+    /** Best proven limit of the first ranked goal, because [objective] is that of the last one solved. */
+    internal var firstGoalBound: Double? = null
 }

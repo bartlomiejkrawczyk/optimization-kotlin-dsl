@@ -170,6 +170,27 @@ optimize {
 
 The CP-SAT DSL has `softly` as well.
 
+### Ranked goals
+
+Several goals can be optimized in order of importance. Each later goal keeps the results of the ones before it, except
+for the loss you allow. This also works in the CP-SAT DSL.
+
+```kotlin
+val solution = solve {
+    val express = intVar("express", lowerBound = 0, upperBound = 10)
+    val cost = 200 + 30 * express
+    val lateness = 40 - 4 * express
+
+    rankedGoals {
+        min(cost, allowedLoss = 100) // spend at most 100 more than necessary
+        min(lateness)                // to be as early as possible
+    }
+}
+println(solution.goalValues) // about [290.0, 28.0]
+```
+
+The model is solved once for each goal, and `timeLimit` covers all of them together.
+
 ### Search limits and hints
 
 Large integer problems can take very long to solve to proven optimality. Both limits also exist in the CP-SAT DSL.
@@ -352,6 +373,7 @@ println(solution.objectiveValue) // 12.0
 | Linear | `le`, `ge`, `eq`, `ne`, `within`, `oneOf` |
 | Conditions | `onlyIf` on any constraint, `iff` on linear ones |
 | Soft constraints | `softly` with `le`, `ge`, `eq` or `within` |
+| Goals | `min`, `max`, `rankedGoals` |
 | Boolean | `implies`, `allOf`, `noneOf`, `exactlyOne`, `atMostOne`, `atLeastOne`, `xor` |
 | Derived values | `maxOf`, `minOf`, `abs`, `product`, `quotient`, `remainder`, `element` |
 | Combinations | `allDifferent`, `allowedCombinations`, `forbiddenCombinations`, `inverse`, `automaton` |

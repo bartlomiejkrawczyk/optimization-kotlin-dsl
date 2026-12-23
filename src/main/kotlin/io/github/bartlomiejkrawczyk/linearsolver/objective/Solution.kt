@@ -3,6 +3,7 @@ package io.github.bartlomiejkrawczyk.linearsolver.objective
 import com.google.ortools.linearsolver.MPSolver
 import io.github.bartlomiejkrawczyk.linearsolver.expression.Polynomial
 import io.github.bartlomiejkrawczyk.linearsolver.expression.VariableName
+import io.github.bartlomiejkrawczyk.linearsolver.expression.valueWith
 import io.github.bartlomiejkrawczyk.linearsolver.model.OrToolsConfiguration
 import io.github.bartlomiejkrawczyk.linearsolver.model.SolverConfiguration
 import io.github.bartlomiejkrawczyk.linearsolver.model.SolverConfigurationBuilder
@@ -47,6 +48,7 @@ public data class Solution(
 
     // Copied, because the builder can be changed and solved again.
     private val solvedObjective = builder.objective
+    private val solvedGoals = builder.goalDescriptions
     private val solvedConstraints = builder.constraints.toList()
     private val solvedSoftConstraints = builder.softConstraints.map { it.toString() }
     private val values: Map<VariableName, Double>? =
@@ -63,20 +65,32 @@ public data class Solution(
     /**
      * Returns the final value of the objective function, including penalties of soft constraints.
      *
+     * With ranked goals, this is the value of the first one.
+     *
      * Throws if there is no solution or no objective.
      */
     val objectiveValue: Double
         get() {
             requireObjective()
-            return config.objective.value()
+            return config.goalValues?.first() ?: config.objective.value()
         }
 
-    /** Best proven limit of the objective. Throws if there is no solution or no objective. */
+    /**
+     * Final value of each goal, in the order given to `rankedGoals`. A single objective counts as one goal.
+     *
+     * Throws if there is no solution. Empty if there is no objective.
+     */
+    val goalValues: List<Double>
+        get() {
+            requireValues()
+            return config.goalValues ?: if (config.hasObjective) listOf(objectiveValue) else emptyList()
+        }
+
+    /** Best proven limit of the objective, or of the first ranked goal. Throws if there is no solution or no objective. */
     val bestBound: Double
         get() {
             requireObjective()
-            // Continuous solvers do not report a bound, but an optimal value is its own bound.
-            return if (optimal && !config.solver.isMip) objectiveValue else config.objective.bestBound()
+            return config.firstGoalBound ?: config.provenBound(status)
         }
 
     /** Returns the value of a variable by its name. Throws if there is no solution. */
@@ -91,10 +105,7 @@ public data class Solution(
      * ```
      */
     public fun value(expression: Polynomial): Double =
-        expression.coefficients.entries.sumOf { (name, coefficient) -> coefficient * valueOf(name) } +
-                expression.quadraticCoefficients.entries.sumOf { (pair, coefficient) ->
-                    coefficient * valueOf(pair.first) * valueOf(pair.second)
-                } + expression.constant
+        expression.valueWith { valueOf(it) }
 
     private fun valueOf(name: VariableName): Double =
         requireValues()[name] ?: throw IllegalArgumentException("Unknown variable $name")
@@ -126,7 +137,13 @@ public data class Solution(
         return buildString {
             appendLine("Solution:")
             appendLine("  Status: $status")
-            if (config.hasObjective) {
+            if (solvedGoals.isNotEmpty()) {
+                appendLine("  Ranked goals:")
+                for ((index, goal) in solvedGoals.withIndex()) {
+                    appendLine("    $goal")
+                    if (hasSolution) appendLine("    value = ${goalValues[index]}")
+                }
+            } else if (config.hasObjective) {
                 appendLine("  Objective:")
                 appendLine("    ${solvedObjective ?: "min: penalties"}")
                 if (hasSolution) appendLine("    value = $objectiveValue")
@@ -152,6 +169,10 @@ public data class Solution(
         println(this.toString())
     }
 }
+
+/** Continuous solvers do not report a bound, but an optimal value is its own bound. */
+internal fun OrToolsConfiguration.provenBound(status: MPSolver.ResultStatus): Double =
+    if (status == MPSolver.ResultStatus.OPTIMAL && !solver.isMip) objective.value() else objective.bestBound()
 
 internal val MPSolver.ResultStatus.hasSolution: Boolean
     get() = this == MPSolver.ResultStatus.OPTIMAL || this == MPSolver.ResultStatus.FEASIBLE

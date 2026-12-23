@@ -87,7 +87,7 @@ public open class CpConstraint internal constructor(
     internal val isDefinition: Boolean = false,
     private val translate: CpTranslation.() -> NativeConstraint,
 ) {
-    private val conditions = mutableListOf<CpLiteral>()
+    internal val conditions = mutableListOf<CpLiteral>()
 
     /** The expression this constraint limits and its range, or `null` for constraints that have no such form. */
     internal var limits: CpLimits? = null

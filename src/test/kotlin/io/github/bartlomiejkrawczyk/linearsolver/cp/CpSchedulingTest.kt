@@ -180,4 +180,224 @@ class CpSchedulingTest {
             assertEquals(4.0, solve().objectiveValue)
         }
     }
+
+    @Test
+    fun `flexible interval should run on exactly one option`() {
+        cpOptimize {
+            val tasks = List(3) { flexibleInterval("t$it", 0..20, mapOf("fast" to 2, "slow" to 5)) }
+            for (machine in listOf("fast", "slow")) noOverlap(tasks.map { it[machine] })
+            min(maxOf(tasks.map { it.end }))
+            assertEquals(5.0, solve().objectiveValue)
+            assertEquals(listOf("fast", "fast", "slow"), tasks.map { it.selected }.sorted())
+            for (task in tasks) {
+                assertEquals(if (task.selected == "fast") 2L else 5L, task.durationValue)
+                assertEquals(1, task.options.values.count { it.isPresent })
+                assertEquals(task.endValue, task[task.selected].endValue)
+            }
+            assertThrows<IllegalArgumentException> { tasks[0]["unknown"] }
+        }
+    }
+
+    @Test
+    fun `flexible interval can be left out`() {
+        cpOptimize {
+            val present = boolVar("present")
+            val task = flexibleInterval("t", 0..5, mapOf(1 to 2, 2 to 3), present)
+            noOverlap(task, interval("blocker", 0..0, 20))
+            max(present)
+            solve()
+            assertFalse(task.isPresent)
+            assertTrue(task.options.values.none { it.isPresent })
+            assertThrows<IllegalStateException> { task.selected }
+        }
+    }
+
+    @Test
+    fun `task should avoid breaks`() {
+        for (start in 0..9) {
+            val occupied = start until start + 2
+            val expected = occupied.none { it in 3..4 || it == 7 }
+            // Overlapping, adjacent and empty ranges are allowed.
+            val actual = feasible { interval("t", start..start, 2).avoid(3..<5, 4..4, 7..7, 9..<9) }
+            assertEquals(expected, actual, "start $start")
+        }
+    }
+
+    @Test
+    fun `sequence should leave setup time only between consecutive tasks`() {
+        // a -> b -> c needs 1 + 1, although going from a to c directly would need 50.
+        val setup = mapOf(("a" to "b") to 1, ("b" to "c") to 1)
+        cpOptimize {
+            val tasks = listOf("a", "b", "c").map { interval(it, 0..200, 2) }
+            val line = sequence(tasks) { from, to -> setup[from.name to to.name] ?: 50 }
+            min(maxOf(tasks.map { it.end }))
+            assertEquals(8.0, solve().objectiveValue)
+            assertEquals(listOf("a", "b", "c"), line.order.map { it.name })
+            assertTrue(line.follows(tasks[0], tasks[1]).booleanValue)
+            assertFalse(line.follows(tasks[0], tasks[2]).booleanValue)
+            assertThrows<IllegalArgumentException> { line.follows(tasks[0], tasks[0]) }
+        }
+    }
+
+    @Test
+    fun `sequence should match brute force`() {
+        val setup = listOf(listOf(0, 1, 4), listOf(3, 0, 0), listOf(2, 2, 0))
+        for (a in 0..6) for (b in 0..6) for (c in 0..6) {
+            val starts = listOf(a, b, c)
+            val expected = starts.indices.sortedBy { starts[it] }.zipWithNext().all { (i, j) ->
+                starts[j] >= starts[i] + 1 + setup[i][j]
+            }
+            val actual = feasible {
+                val tasks = starts.mapIndexed { i, start -> interval("$i", start..start, 1) }
+                sequence(tasks) { from, to -> setup[from.name.toInt()][to.name.toInt()] }
+            }
+            assertEquals(expected, actual, "$starts")
+        }
+    }
+
+    @Test
+    fun `sequence should skip absent tasks`() {
+        for (presentCount in 0..3) {
+            cpOptimize {
+                val tasks = List(3) { optionalInterval("t$it", 0..50, 2) }
+                val line = sequence(tasks) { _, _ -> 3 }
+                tasks.map { it.present }.sum() eq presentCount
+                solve()
+                assertEquals(presentCount, line.order.size)
+                assertEquals(tasks.filter { it.isPresent }.toSet(), line.order.toSet())
+                line.order.zipWithNext { a, b -> assertTrue(b.startValue >= a.endValue + 3) }
+            }
+        }
+    }
+
+    @Test
+    fun `sequence of optional tasks without duration should have one complete order`() {
+        cpOptimize {
+            val tasks = List(3) { optionalInterval("t$it", 0..0, 0) }
+            val line = sequence(tasks)
+            allOf(tasks.map { it.present })
+            val orders = allSolutions().map { solution ->
+                tasks.flatMap { a -> tasks.filter { it != a }.map { b -> a to b } }
+                    .filter { (a, b) -> solution.value(line.follows(a, b)) == 1.0 }
+                    .toSet()
+            }
+            // Three tasks have six orders with two steps each. A closed loop would have three.
+            assertEquals(6, orders.size)
+            assertTrue(orders.all { it.size == 2 })
+        }
+    }
+
+    @Test
+    fun `sequences without tasks or with one task should be allowed`() {
+        cpOptimize {
+            val none = sequence(emptyList())
+            val one = sequence(listOf(interval("only", 0..5, 1)))
+            assertTrue(solve().optimal)
+            assertTrue(none.order.isEmpty())
+            assertEquals(1, one.order.size)
+        }
+    }
+
+    @Test
+    fun `reservoir should keep its level at every moment`() {
+        for (a in 0..2) for (b in 0..2) for (active in listOf(true, false)) {
+            val changes = listOf(a to -3) + if (active) listOf(b to 2) else emptyList()
+            val expected = (0..2).all { time -> 1 + 1 + changes.filter { it.first <= time }.sumOf { it.second } in 0..4 }
+            val actual = feasible {
+                val filled = boolVar("filled")
+                filled eq (if (active) 1 else 0)
+                val events = listOf(CpEvent(intVar("a", a..a), -3), CpEvent(intVar("b", b..b) + 0, 2, filled))
+                reservoir(levels = 0..4, initial = 2, events = events)
+            }
+            assertEquals(expected, actual, "$a, $b, active = $active")
+        }
+        cpOptimize { assertThrows<IllegalArgumentException> { reservoir(1..4, initial = 0, events = emptyList()) } }
+    }
+
+    @Test
+    fun `capacity and demand can be chosen by the solver`() {
+        cpOptimize {
+            val workers = intVar("workers", 0..10)
+            val extra = intVar("extra", 0..3)
+            val tasks = List(2) { interval("t$it", 0..0, 2) }
+            cumulative(workers + 1, mapOf(tasks[0] to extra + workers - workers + 1, tasks[1] to constant(4)))
+            extra ge 2
+            min(workers)
+            assertEquals(6.0, solve().objectiveValue)
+        }
+    }
+
+    @Test
+    fun `rotatable rectangle should turn to fit`() {
+        cpOptimize {
+            val a = rectangle("a", 0..9, 0..9, width = 5, height = 2, rotatable = true)
+            val b = optionalRectangle("b", 0..9, 0..9, width = 2, height = 5, rotatable = true)
+            val square = rectangle("square", 0..9, 0..9, width = 3, height = 3, rotatable = true)
+            b.present eq 1
+            noOverlap2D(a, b)
+            for (r in listOf(a, b)) {
+                r.xEnd le 4
+                r.yEnd le 5
+            }
+            assertTrue(solve().optimal)
+            assertTrue(a.isRotated)
+            assertFalse(b.isRotated)
+            assertEquals(listOf(2L, 5L), listOf(a.widthValue, a.heightValue))
+            assertEquals(setOf(0L, 2L), setOf(a.xValue, b.xValue))
+            assertFalse(square.isRotated)
+            assertEquals(3L, square.widthValue)
+        }
+    }
+
+    @Test
+    fun `circuit should find the shortest round trip`() {
+        val cities = mapOf("A" to (0 to 0), "B" to (4 to 0), "C" to (4 to 3), "D" to (0 to 3), "E" to (2 to 5))
+        fun distance(a: String, b: String): Int {
+            val (x1, y1) = cities.getValue(a)
+            val (x2, y2) = cities.getValue(b)
+            return (x1 - x2) * (x1 - x2) + (y1 - y2) * (y1 - y2)
+        }
+        fun permutations(items: List<String>): List<List<String>> =
+            if (items.isEmpty()) listOf(emptyList()) else items.flatMap { i -> permutations(items - i).map { listOf(i) + it } }
+
+        val best = permutations(listOf("B", "C", "D", "E")).minOf { trip ->
+            (listOf("A") + trip + "A").zipWithNext().sumOf { (a, b) -> distance(a, b) }
+        }
+        val solution = cpSolve {
+            val arcs = arcsBetween(cities.keys)
+            circuit(arcs)
+            min(arcs.map { distance(it.from, it.to) * it.used }.sum())
+        }
+        assertEquals(best.toDouble(), solution.objectiveValue)
+    }
+
+    @Test
+    fun `circuit should allow skipping nodes with an arc to themselves`() {
+        cpOptimize {
+            val skipped = listOf("a", "b", "c", "d").associateWith { boolVar("skip_$it") }
+            circuit(arcsBetween(skipped.keys) + skipped.map { (node, skip) -> CpArc(node, node, skip) })
+            skipped.values.sum() eq 2
+            assertTrue(solve().optimal)
+            // A single remaining node cannot form a trip.
+            skipped.values.sum() eq 3
+            assertFalse(solve().hasSolution)
+        }
+    }
+
+    @Test
+    fun `multiple circuits should return to the depot`() {
+        cpOptimize {
+            // Each customer is close to the depot, but far from the others.
+            val customers = listOf("a", "b", "c")
+            val arcs = arcsBetween(customers + "depot")
+            multipleCircuit("depot", arcs)
+            min(arcs.map { (if ("depot" in listOf(it.from, it.to)) 1 else 10) * it.used }.sum())
+            assertEquals(6.0, solve().objectiveValue)
+
+            // With one vehicle, all customers share a trip.
+            arcs.filter { it.from == "depot" }.map { it.used }.sum() le 1
+            assertEquals(22.0, solve().objectiveValue)
+            assertThrows<IllegalArgumentException> { multipleCircuit("elsewhere", arcs) }
+        }
+    }
 }

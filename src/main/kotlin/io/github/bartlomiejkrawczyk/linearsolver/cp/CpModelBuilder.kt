@@ -6,8 +6,12 @@ import com.google.ortools.sat.CpSolver
 import com.google.ortools.sat.CpSolverSolutionCallback
 import com.google.ortools.sat.CpSolverStatus
 import com.google.ortools.sat.DoubleLinearExpr
+import com.google.ortools.sat.DecisionStrategyProto.DomainReductionStrategy
+import com.google.ortools.sat.DecisionStrategyProto.VariableSelectionStrategy
 import com.google.ortools.sat.IntVar
+import com.google.ortools.sat.LinearExpr
 import com.google.ortools.sat.SatParameters
+import com.google.ortools.util.Domain
 import io.github.bartlomiejkrawczyk.linearsolver.OptimizerDslMarker
 import io.github.bartlomiejkrawczyk.linearsolver.expression.Expression
 import io.github.bartlomiejkrawczyk.linearsolver.expression.LinearExpression
@@ -17,7 +21,9 @@ import io.github.bartlomiejkrawczyk.linearsolver.objective.Goal
 import io.github.bartlomiejkrawczyk.linearsolver.tensor.NamedTensor
 import io.github.bartlomiejkrawczyk.linearsolver.tensor.buildTensor
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit
+import kotlin.time.TimeSource
 import com.google.ortools.sat.Constraint as NativeConstraint
 
 /**
@@ -35,6 +41,8 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
     private var objective: Pair<Goal, Expression>? = null
     private var settings: SatParameters.Builder.() -> Unit = {}
     private var listener: (CpSearchControl.(CpSolution) -> Unit)? = null
+    private var logListener: ((String) -> Unit)? = null
+    private val strategies = mutableListOf<CpTranslation.() -> Unit>()
     private var blockName: String? = null
     private var sequence = 1
 
@@ -60,6 +68,17 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
             field = value
         }
 
+    /**
+     * Stops once the objective is proven to be within this fraction of the best possible value.
+     *
+     * For example, 0.05 accepts a solution at most 5% worse. Its status is still `OPTIMAL`.
+     */
+    public var relativeGap: Double? = null
+        set(value) {
+            require(value == null || value >= 0) { "Relative gap must not be negative, but was $value" }
+            field = value
+        }
+
     // -------------------------------------------------------------------------
     // Variables
     // -------------------------------------------------------------------------
@@ -72,6 +91,23 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
 
     /** Creates an integer variable limited to [range]. */
     public fun intVar(name: String? = null, range: IntRange): CpIntVar = intVar(name, range.toLongRange())
+
+    /**
+     * Creates an integer variable limited to certain [values].
+     *
+     * Example:
+     * ```kotlin
+     * val batch = intVar("batch", values = listOf(10, 25, 50))
+     * ```
+     */
+    public fun intVar(name: String? = null, values: Collection<Number>): CpIntVar {
+        require(values.isNotEmpty()) { "Variable ${name ?: "(unnamed)"} needs at least one value" }
+        val sorted = values.map { wholeNumber(it) }.distinct().sorted()
+        return declare(CpIntVar(variableName(name), sorted.first()..sorted.last(), sorted))
+    }
+
+    /** Returns a fixed number as an expression, for functions that accept only expressions. */
+    public fun constant(value: Number): Expression = LinearExpression(constant = requireExact(value))
 
     /** Creates a boolean variable. */
     public fun boolVar(name: String? = null): CpBoolVar = declare(CpBoolVar(variableName(name)))
@@ -134,17 +170,17 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
     public infix fun Expression.le(value: Number): CpLinearConstraint = this le constant(value)
     public infix fun Number.le(other: Expression): CpLinearConstraint = constant(this) le other
     public infix fun Expression.le(other: Expression): CpLinearConstraint =
-        linear(this, "<=", other) { left, right -> model.addLessOrEqual(left, right) }
+        linear(this, "<=", other, { left, right -> left ge right + 1 }) { left, right -> model.addLessOrEqual(left, right) }
 
     public infix fun Expression.ge(value: Number): CpLinearConstraint = this ge constant(value)
     public infix fun Number.ge(other: Expression): CpLinearConstraint = constant(this) ge other
     public infix fun Expression.ge(other: Expression): CpLinearConstraint =
-        linear(this, ">=", other) { left, right -> model.addGreaterOrEqual(left, right) }
+        linear(this, ">=", other, { left, right -> left le right - 1 }) { left, right -> model.addGreaterOrEqual(left, right) }
 
     public infix fun Expression.eq(value: Number): CpLinearConstraint = this eq constant(value)
     public infix fun Number.eq(other: Expression): CpLinearConstraint = constant(this) eq other
     public infix fun Expression.eq(other: Expression): CpLinearConstraint =
-        linear(this, "=", other) { left, right -> model.addEquality(left, right) }
+        linear(this, "=", other, { left, right -> left ne right }) { left, right -> model.addEquality(left, right) }
 
     /** Requires both sides to differ. */
     public infix fun Expression.ne(value: Number): CpLinearConstraint = this ne constant(value)
@@ -154,27 +190,67 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
 
     /** Requires both sides to differ. */
     public infix fun Expression.ne(other: Expression): CpLinearConstraint =
-        linear(this, "!=", other) { left, right -> model.addDifferent(left, right) }
-
-    private fun constant(value: Number): Expression = LinearExpression(constant = requireExact(value))
+        linear(this, "!=", other, { left, right -> left eq right }) { left, right -> model.addDifferent(left, right) }
 
     private fun linear(
         left: Expression,
         symbol: String,
         right: Expression,
-        add: CpTranslation.(com.google.ortools.sat.LinearExpr, com.google.ortools.sat.LinearExpr) -> NativeConstraint,
+        opposite: (Expression, Expression) -> CpLinearConstraint,
+        add: CpTranslation.(LinearExpr, LinearExpr) -> NativeConstraint,
     ): CpLinearConstraint {
         requireWhole(left)
         requireWhole(right)
-        val constraint = CpLinearConstraint(blockName, "$left $symbol $right") { add(linear(left), linear(right)) }
+        val name = blockName
+        val constraint = CpLinearConstraint(
+            name = name,
+            description = "$left $symbol $right",
+            registerOpposite = { inBlock(name) { opposite(left, right) } },
+        ) { add(linear(left), linear(right)) }
         registered += constraint
         return constraint
     }
 
-    private fun register(description: String, translate: CpTranslation.() -> NativeConstraint): CpConstraint {
-        val constraint = CpConstraint(blockName, description, translate)
+    private fun register(
+        description: String,
+        isDefinition: Boolean = false,
+        translate: CpTranslation.() -> NativeConstraint,
+    ): CpConstraint {
+        val constraint = CpConstraint(blockName, description, isDefinition, translate)
         registered += constraint
         return constraint
+    }
+
+    /** Computes a helper variable whose range already covers every result, so it restricts nothing. */
+    private fun define(description: String, translate: CpTranslation.() -> NativeConstraint) {
+        register(description, isDefinition = true, translate)
+    }
+
+    private fun defineEqual(variable: CpIntVar, expression: Expression, condition: CpLiteral? = null) {
+        val constraint = register("$variable = $expression", isDefinition = true) {
+            model.addEquality(linear(variable), linear(expression))
+        }
+        condition?.let { constraint onlyIf it }
+    }
+
+    /** Requires the value to lie in [range]. */
+    public infix fun Expression.within(range: LongRange): CpConstraint {
+        val expression = requireWhole(this)
+        return register("$expression within $range") {
+            model.addLinearConstraint(linear(expression), range.first, range.last)
+        }
+    }
+
+    /** Requires the value to lie in [range]. */
+    public infix fun Expression.within(range: IntRange): CpConstraint = this within range.toLongRange()
+
+    /** Requires the value to be one of [values]. */
+    public infix fun Expression.oneOf(values: Collection<Number>): CpConstraint {
+        val expression = requireWhole(this)
+        val allowed = values.map { wholeNumber(it) }.toLongArray()
+        return register("$expression one of ${allowed.asList()}") {
+            model.addLinearExpressionInDomain(linear(expression), Domain.fromValues(allowed))
+        }
     }
 
     /**
@@ -188,9 +264,11 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
      * }
      * ```
      */
-    public operator fun <T> String.invoke(block: () -> T): T {
+    public operator fun <T> String.invoke(block: () -> T): T = inBlock(this, block)
+
+    private fun <T> inBlock(name: String?, block: () -> T): T {
         val outer = blockName
-        blockName = this
+        blockName = name
         try {
             return block()
         } finally {
@@ -221,6 +299,176 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
         register("at least one of $all") { model.addAtLeastOne(all.map { literal(it) }) }
     }
 
+    /** Requires all literals to be true. */
+    public fun allOf(vararg literals: CpLiteral): CpConstraint = allOf(literals.asIterable())
+
+    /** Requires all literals to be true. */
+    public fun allOf(literals: Iterable<CpLiteral>): CpConstraint = literals.toList().let { all ->
+        register("all of $all") { model.addBoolAnd(all.map { literal(it) }) }
+    }
+
+    /** Requires all literals to be false. */
+    public fun noneOf(vararg literals: CpLiteral): CpConstraint = noneOf(literals.asIterable())
+
+    /** Requires all literals to be false. */
+    public fun noneOf(literals: Iterable<CpLiteral>): CpConstraint = literals.toList().let { all ->
+        register("none of $all") { model.addBoolAnd(all.map { literal(!it) }) }
+    }
+
+    /** Requires an odd number of literals to be true. For two literals, exactly one. */
+    public fun xor(vararg literals: CpLiteral): CpConstraint = xor(literals.asIterable())
+
+    /** Requires an odd number of literals to be true. For two literals, exactly one. */
+    public fun xor(literals: Iterable<CpLiteral>): CpConstraint = literals.toList().let { all ->
+        register("xor of $all") { model.addBoolXor(all.map { literal(it) }) }
+    }
+
+    // -------------------------------------------------------------------------
+    // Combinations and sequences of values
+    // -------------------------------------------------------------------------
+
+    /**
+     * Requires the values of [expressions], taken together, to match one of the [combinations].
+     *
+     * Example:
+     * ```kotlin
+     * allowedCombinations(listOf(size, color), listOf(listOf(1, 3), listOf(2, 5)))
+     * ```
+     */
+    public fun allowedCombinations(expressions: List<Expression>, combinations: Collection<List<Number>>): CpConstraint {
+        val terms = tableTerms(expressions, combinations)
+        val rows = tableRows(combinations)
+        return register("$terms in $combinations") {
+            model.addAllowedAssignments(terms.map { linear(it) }).addTuples(rows)
+        }
+    }
+
+    /** Requires the values of [expressions], taken together, to match none of the [combinations]. */
+    public fun forbiddenCombinations(expressions: List<Expression>, combinations: Collection<List<Number>>): CpConstraint {
+        val terms = tableTerms(expressions, combinations)
+        val rows = tableRows(combinations)
+        return register("$terms not in $combinations") {
+            model.addForbiddenAssignments(terms.map { linear(it) }).addTuples(rows)
+        }
+    }
+
+    private fun tableTerms(expressions: List<Expression>, combinations: Collection<List<Number>>): List<Expression> {
+        require(expressions.isNotEmpty()) { "At least one expression is needed" }
+        for (combination in combinations) {
+            require(combination.size == expressions.size) {
+                "Combination $combination must have ${expressions.size} values, one per expression"
+            }
+        }
+        return affine(expressions)
+    }
+
+    private fun tableRows(combinations: Collection<List<Number>>): Array<LongArray> =
+        combinations.map { row -> row.map { wholeNumber(it) }.toLongArray() }.toTypedArray()
+
+    /**
+     * Requires the [values], read in order, to follow the transitions from [start] to an [accepting] state.
+     *
+     * Example, at most two night shifts (1) in a row:
+     * ```kotlin
+     * automaton(nights, start = 0, accepting = setOf(0, 1, 2)) {
+     *     for (state in 0..2) transition(state, 0, to = 0)
+     *     transition(0, 1, to = 1)
+     *     transition(1, 1, to = 2)
+     * }
+     * ```
+     */
+    public fun automaton(
+        values: List<Expression>,
+        start: Int,
+        accepting: Set<Int>,
+        block: CpAutomatonBuilder.() -> Unit,
+    ): CpConstraint {
+        val transitions = CpAutomatonBuilder().apply(block).transitions.toMap()
+        if (values.isEmpty() || accepting.isEmpty() || transitions.isEmpty()) {
+            val satisfied = values.isEmpty() && start in accepting
+            return register("automaton over $values") {
+                if (satisfied) model.addBoolAnd(emptyList()) else model.addBoolOr(emptyList())
+            }
+        }
+        val terms = affine(values)
+        return register("automaton over $terms") {
+            val finals = accepting.map { it.toLong() }.toLongArray()
+            model.addAutomaton(terms.map { linear(it) }, start.toLong(), finals).also { constraint ->
+                for ((step, to) in transitions) constraint.addTransition(step.first, to, step.second)
+            }
+        }
+    }
+
+    /**
+     * Requires the lists to be inverse: `first[i] == j` exactly when `second[j] == i`.
+     *
+     * For example, `first` is the position of each item, and `second` the item at each position.
+     */
+    public fun inverse(first: List<CpIntVar>, second: List<CpIntVar>): CpConstraint {
+        require(first.size == second.size) { "Both lists need the same size, but have ${first.size} and ${second.size}" }
+        return register("$first inverse of $second") {
+            model.addInverse(
+                first.map { variable(it.name) }.toTypedArray(),
+                second.map { variable(it.name) }.toTypedArray(),
+            )
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Routes
+    // -------------------------------------------------------------------------
+
+    /**
+     * Creates an arc between every two different nodes, in both directions.
+     *
+     * Example, a shortest round trip:
+     * ```kotlin
+     * val arcs = arcsBetween(cities)
+     * circuit(arcs)
+     * min(arcs.map { distance(it.from, it.to) * it.used }.sum())
+     * ```
+     */
+    public fun <T> arcsBetween(nodes: Collection<T>, namePrefix: String = "arc"): List<CpArc<T>> =
+        nodes.flatMap { from ->
+            nodes.filter { it != from }.map { to -> CpArc(from, to, boolVar("${namePrefix}_${from}_$to")) }
+        }
+
+    /**
+     * Requires the used arcs to form one round trip through all nodes.
+     *
+     * A node with a used arc to itself is skipped.
+     */
+    public fun <T> circuit(arcs: Collection<CpArc<T>>): CpConstraint {
+        val all = arcs.toList()
+        val nodes = nodeIndices(all)
+        return register("circuit through ${nodes.keys}") {
+            model.addCircuit().also { constraint ->
+                for (arc in all) constraint.addArc(nodes.getValue(arc.from), nodes.getValue(arc.to), literal(arc.used))
+            }
+        }
+    }
+
+    /**
+     * Requires the used arcs to form any number of round trips that start and end at [depot]
+     * and together visit every other node once, as in vehicle routing.
+     *
+     * A node with a used arc to itself is skipped.
+     */
+    public fun <T> multipleCircuit(depot: T, arcs: Collection<CpArc<T>>): CpConstraint {
+        val all = arcs.toList()
+        require(all.any { it.from == depot || it.to == depot }) { "No arc starts or ends at depot $depot" }
+        require(all.none { it.from == depot && it.to == depot }) { "Depot $depot cannot be skipped by an arc to itself" }
+        val nodes = nodeIndices(all, depot)
+        return register("round trips from $depot through ${nodes.keys - depot}") {
+            model.addMultipleCircuit().also { constraint ->
+                for (arc in all) constraint.addArc(nodes.getValue(arc.from), nodes.getValue(arc.to), literal(arc.used))
+            }
+        }
+    }
+
+    private fun <T> nodeIndices(arcs: List<CpArc<T>>, vararg first: T): Map<T, Int> =
+        (first.toList() + arcs.flatMap { listOf(it.from, it.to) }).distinct().withIndex().associate { it.value to it.index }
+
     // -------------------------------------------------------------------------
     // Derived values
     // -------------------------------------------------------------------------
@@ -230,7 +478,7 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
 
     /** Requires all values to be pairwise different. */
     public fun allDifferent(expressions: Iterable<Expression>): CpConstraint {
-        val terms = expressions.map { requireWhole(it) }.map { affine(it) }
+        val terms = affine(expressions)
         return register("all different $terms") { model.addAllDifferent(terms.map { linear(it) }) }
     }
 
@@ -241,7 +489,7 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
     public fun maxOf(expressions: Iterable<Expression>): CpIntVar {
         val (operands, bounds) = operands("maxOf", expressions)
         val result = derived(bounds.maxOf { it.first }..bounds.maxOf { it.last })
-        register("$result = max$operands") { model.addMaxEquality(linear(result), operands.map { linear(it) }) }
+        define("$result = max$operands") { model.addMaxEquality(linear(result), operands.map { linear(it) }) }
         return result
     }
 
@@ -252,7 +500,7 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
     public fun minOf(expressions: Iterable<Expression>): CpIntVar {
         val (operands, bounds) = operands("minOf", expressions)
         val result = derived(bounds.minOf { it.first }..bounds.minOf { it.last })
-        register("$result = min$operands") { model.addMinEquality(linear(result), operands.map { linear(it) }) }
+        define("$result = min$operands") { model.addMinEquality(linear(result), operands.map { linear(it) }) }
         return result
     }
 
@@ -278,8 +526,76 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
         val left = affine(first)
         val right = affine(second)
         val result = derived(corners.min()..corners.max())
-        register("$result = ($left) * ($right)") {
+        define("$result = ($left) * ($right)") {
             model.addMultiplicationEquality(linear(result), linear(left), linear(right))
+        }
+        return result
+    }
+
+    /**
+     * Returns `dividend / divisor`, rounded toward zero as in Kotlin.
+     *
+     * The range of [divisor] must not contain 0.
+     */
+    public fun quotient(dividend: Expression, divisor: Expression): CpIntVar {
+        val a = bounds(requireWhole(dividend))
+        val b = bounds(requireWhole(divisor))
+        require(0L !in b) { "Divisor $divisor can be 0: its range is $b" }
+        val corners = listOf(a.first, a.last).flatMap { x -> listOf(b.first, b.last).map { y -> x / y } }
+        val left = affine(dividend)
+        val right = affine(divisor)
+        val result = derived(corners.min()..corners.max())
+        define("$result = ($left) / ($right)") {
+            model.addDivisionEquality(linear(result), linear(left), linear(right))
+        }
+        return result
+    }
+
+    /** Returns `dividend / divisor`, rounded toward zero as in Kotlin. */
+    public fun quotient(dividend: Expression, divisor: Number): CpIntVar = quotient(dividend, constant(divisor))
+
+    /**
+     * Returns `dividend % divisor`, with the sign of the dividend as in Kotlin.
+     *
+     * [divisor] must always be positive.
+     */
+    public fun remainder(dividend: Expression, divisor: Expression): CpIntVar {
+        val a = bounds(requireWhole(dividend))
+        val b = bounds(requireWhole(divisor))
+        require(b.first > 0) { "Divisor $divisor must be positive: its range is $b" }
+        val largest = b.last - 1
+        val left = affine(dividend)
+        val right = affine(divisor)
+        val result = derived(minOf(0L, maxOf(a.first, -largest))..maxOf(0L, minOf(a.last, largest)))
+        define("$result = ($left) % ($right)") {
+            model.addModuloEquality(linear(result), linear(left), linear(right))
+        }
+        return result
+    }
+
+    /** Returns `dividend % divisor`, with the sign of the dividend as in Kotlin. */
+    public fun remainder(dividend: Expression, divisor: Number): CpIntVar = remainder(dividend, constant(divisor))
+
+    /**
+     * Returns the item of [values] at a position chosen by the solver, and requires [index] to be valid.
+     *
+     * Example:
+     * ```kotlin
+     * val machine = intVar("machine", 0..2)
+     * min(element(machine, listOf(30, 20, 45)))
+     * ```
+     */
+    @JvmName("elementOfNumbers")
+    public fun element(index: Expression, values: List<Number>): CpIntVar = element(index, values.map { constant(it) })
+
+    /** Returns the item of [values] at a position chosen by the solver, and requires [index] to be valid. */
+    public fun element(index: Expression, values: List<Expression>): CpIntVar {
+        val (operands, bounds) = operands("element", values)
+        val position = affine(requireWhole(index))
+        val items = operands.map { affine(it) }
+        val result = derived(bounds.minOf { it.first }..bounds.maxOf { it.last })
+        register("$result = $items[$position]") {
+            model.addElement(linear(position), items.map { linear(it) }, linear(result))
         }
         return result
     }
@@ -293,7 +609,10 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
     private fun derived(range: LongRange): CpIntVar = intVar(range = range)
 
     private fun variableEqualTo(expression: Expression): CpIntVar =
-        derived(bounds(expression)).also { it eq expression }
+        derived(bounds(expression)).also { defineEqual(it, expression) }
+
+    private fun affine(expressions: Iterable<Expression>): List<Expression> =
+        expressions.map { requireWhole(it) }.map { affine(it) }
 
     /** Several CP-SAT constraints accept at most one variable per argument. */
     private fun affine(expression: Expression): Expression =
@@ -330,20 +649,16 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
      *
      * @param start Allowed starting positions. The interval may end after the last of them.
      */
-    public fun interval(name: String? = null, start: LongRange, duration: Long): CpInterval {
-        val parts = fixedParts(name, start, duration)
-        return CpInterval(parts.name, parts.start, parts.duration, parts.end)
-    }
+    public fun interval(name: String? = null, start: LongRange, duration: Long): CpInterval =
+        CpInterval(fixedParts(name, start, duration))
 
     /** Creates an interval with a fixed duration. [start] holds its allowed starting positions. */
     public fun interval(name: String? = null, start: IntRange, duration: Int): CpInterval =
         interval(name, start.toLongRange(), duration.toLong())
 
     /** Creates an interval whose duration is chosen by the solver. [start] holds its allowed starting positions. */
-    public fun interval(name: String? = null, start: LongRange, duration: LongRange): CpInterval {
-        val parts = variableParts(name, start, duration)
-        return CpInterval(parts.name, parts.start, parts.duration, parts.end)
-    }
+    public fun interval(name: String? = null, start: LongRange, duration: LongRange): CpInterval =
+        CpInterval(variableParts(name, start, duration))
 
     /** Creates an interval whose duration is chosen by the solver. [start] holds its allowed starting positions. */
     public fun interval(name: String? = null, start: IntRange, duration: IntRange): CpInterval =
@@ -386,36 +701,154 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
         present: CpLiteral? = null,
     ): CpOptionalInterval = optionalInterval(name, start.toLongRange(), duration.toLongRange(), present)
 
-    private class IntervalParts(val name: String, val start: CpIntVar, val duration: Expression, val end: Expression)
-
     private fun fixedParts(name: String?, start: LongRange, duration: Long): IntervalParts {
         require(duration >= 0) { "Duration must not be negative, but was $duration" }
         val size = constant(duration)
         val fullName = name ?: "_interval${sequence++}"
         val first = intVar("$fullName.start", start)
-        return IntervalParts(fullName, first, size, first + size)
+        return IntervalParts(fullName, first, size, first + size, listOf(first))
     }
 
     private fun variableParts(name: String?, start: LongRange, duration: LongRange): IntervalParts {
         require(duration.first >= 0) { "Duration must not be negative, but was $duration" }
         val fullName = name ?: "_interval${sequence++}"
-        val first = intVar("$fullName.start", start)
-        val size = intVar("$fullName.duration", duration)
-        val sum = first + size
-        // CP-SAT accepts only one variable per interval argument, so the end cannot be the sum itself.
-        val end = intVar("$fullName.end", bounds(sum))
-        end eq sum
-        return IntervalParts(fullName, first, size, end)
+        return sizedParts(fullName, start, intVar("$fullName.duration", duration))
     }
 
+    /** [size] is a duration depending on the single variable [sizeVariable]. */
+    private fun sizedParts(name: String, start: LongRange, size: Expression, sizeVariable: CpVariable): IntervalParts {
+        val first = intVar("$name.start", start)
+        val sum = first + size
+        // CP-SAT accepts only one variable per interval argument, so the end cannot be the sum itself.
+        val end = intVar("$name.end", bounds(sum))
+        defineEqual(end, sum)
+        return IntervalParts(name, first, size, end, listOf(first, sizeVariable, end))
+    }
+
+    private fun sizedParts(name: String, start: LongRange, size: CpIntVar) = sizedParts(name, start, size, size)
+
     private fun optional(parts: IntervalParts, present: CpLiteral?): CpOptionalInterval =
-        CpOptionalInterval(
-            name = parts.name,
-            start = parts.start,
-            duration = parts.duration,
-            end = parts.end,
-            present = present ?: boolVar("${parts.name}.present"),
-        )
+        CpOptionalInterval(parts, present ?: boolVar("${parts.name}.present"))
+
+    /**
+     * Creates an interval that runs on exactly one of several options, each with its own duration.
+     *
+     * Example:
+     * ```kotlin
+     * val weld = flexibleInterval("weld", start = 0..100, durations = mapOf("robot" to 3, "manual" to 6))
+     * noOverlap(cut["robot"], weld["robot"])
+     * weld.start ge cut.end
+     * // after solving: weld.selected
+     * ```
+     *
+     * @param start Allowed starting positions.
+     * @param durations Duration for each option.
+     * @param present Decides whether the interval takes place at all. Always, if `null`.
+     */
+    public fun <T> flexibleInterval(
+        name: String? = null,
+        start: IntRange,
+        durations: Map<T, Int>,
+        present: CpLiteral? = null,
+    ): CpFlexibleInterval<T> {
+        require(durations.isNotEmpty()) { "At least one option is needed" }
+        val lengths = durations.values.map { it.toLong() }
+        val parts = variableParts(name, start.toLongRange(), lengths.min()..lengths.max())
+        val options = durations.mapValues { (option, duration) ->
+            val size = constant(duration)
+            val chosen = boolVar("${parts.name}[$option].present")
+            defineEqual(parts.duration as CpIntVar, size, condition = chosen)
+            val end = parts.start + size
+            CpOptionalInterval(IntervalParts("${parts.name}[$option]", parts.start, size, end, listOf(parts.start)), chosen)
+        }
+        val choices = options.values.map { it.present }
+        define("one option of ${parts.name}") {
+            val chosen = LinearExpr.newBuilder()
+            for (choice in choices) chosen.add(literal(choice))
+            if (present == null) model.addEquality(chosen, 1) else model.addEquality(chosen, literal(present))
+        }
+        return CpFlexibleInterval(parts, present, options)
+    }
+
+    /**
+     * Prevents the interval from occupying any unit in [ranges], such as breaks or closing times.
+     *
+     * The interval cannot pause: it lies entirely before or after each range.
+     *
+     * Example:
+     * ```kotlin
+     * task.avoid(12..<13, 18..<32) // lunch and night
+     * ```
+     */
+    public fun CpInterval.avoid(vararg ranges: IntRange): CpConstraint {
+        val task = this
+        val blocked = ranges.filterNot { it.isEmpty() }
+        return register("$task avoids $blocked") {
+            // Ranges may overlap each other, so they are merged first.
+            model.addNoOverlap(merged(blocked).map { model.newFixedInterval(it.first, it.last - it.first + 1, "") } + interval(task))
+        }
+    }
+
+    private fun merged(ranges: List<IntRange>): List<LongRange> {
+        val result = mutableListOf<LongRange>()
+        for (range in ranges.map { it.toLongRange() }.sortedBy { it.first }) {
+            val last = result.lastOrNull()
+            if (last != null && range.first <= last.last + 1) {
+                result[result.lastIndex] = last.first..maxOf(last.last, range.last)
+            } else {
+                result += range
+            }
+        }
+        return result
+    }
+
+    /**
+     * Prevents overlaps and leaves [setupTime] between each interval and the one directly after it.
+     *
+     * Absent intervals are ignored. The result tells which interval follows which.
+     *
+     * Example:
+     * ```kotlin
+     * val line = sequence(jobs) { from, to -> if (color[from] == color[to]) 0 else 15 }
+     * ```
+     */
+    public fun sequence(
+        intervals: Collection<CpInterval>,
+        setupTime: (from: CpInterval, to: CpInterval) -> Int = { _, _ -> 0 },
+    ): CpSequence {
+        val all = intervals.toList()
+        require(all.distinct().size == all.size) { "Intervals of a sequence must be different" }
+        val prefix = "_sequence${sequence++}"
+        val successors = mutableMapOf<Pair<CpInterval, CpInterval>, CpBoolVar>()
+        val first = all.associateWith { boolVar("$prefix.first.$it") }
+        // The missing interval stands for both the beginning and the end.
+        val arcs = mutableListOf<CpArc<CpInterval?>>()
+        for (from in all) {
+            arcs += CpArc(null, from, first.getValue(from))
+            arcs += CpArc(from, null, boolVar("$prefix.last.$from"))
+            from.presence?.let { arcs += CpArc(from, from, !it) }
+            for (to in all) {
+                if (from == to) continue
+                val setup = setupTime(from, to)
+                require(setup >= 0) { "Setup time from $from to $to must not be negative, but was $setup" }
+                val follows = boolVar("$prefix.$from.$to")
+                successors[from to to] = follows
+                arcs += CpArc(from, to, follows)
+                to.start ge from.end + setup onlyIf follows
+            }
+        }
+        if (all.isNotEmpty() && all.all { it.presence != null }) {
+            val empty = boolVar("$prefix.empty")
+            arcs += CpArc(null, null, empty)
+            for (interval in all) interval.presence?.let { empty implies !it }
+        }
+        if (all.isNotEmpty()) {
+            circuit(arcs)
+            // Already implied by the start constraints, but helps the solver.
+            noOverlap(all)
+        }
+        return CpSequence(all, successors, first)
+    }
 
     /** Allows at most one of the intervals at any time. Absent intervals are ignored. */
     public fun noOverlap(vararg intervals: CpInterval): CpConstraint = noOverlap(intervals.asIterable())
@@ -450,6 +883,50 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
         }
     }
 
+    /**
+     * Limits the total demand at any time, with a capacity and demands that the solver may choose.
+     *
+     * Use [constant] for the parts that are fixed.
+     */
+    public fun cumulative(capacity: Expression, demands: Map<out CpInterval, Expression>): CpConstraint {
+        for ((interval, demand) in demands) {
+            val range = bounds(requireWhole(demand))
+            require(range.first >= 0) { "Demand of $interval must not be negative, but its range is $range" }
+        }
+        val limit = affine(requireWhole(capacity))
+        val all = demands.mapValues { affine(it.value) }
+        return register("capacity $limit for $all") {
+            model.addCumulative(linear(limit)).also { constraint ->
+                for ((interval, demand) in all) constraint.addDemand(interval(interval), linear(demand))
+            }
+        }
+    }
+
+    /**
+     * Keeps a level, such as stock or a battery charge, within [levels] while [events] change it.
+     *
+     * Events at the same time are applied together.
+     *
+     * Example:
+     * ```kotlin
+     * reservoir(levels = 0..10, initial = 4, listOf(CpEvent(delivery, +6), CpEvent(shipment.start, -8)))
+     * ```
+     */
+    public fun reservoir(levels: IntRange, initial: Int = 0, events: Collection<CpEvent>): CpConstraint {
+        require(initial in levels) { "Initial level $initial must be within $levels" }
+        val all = events.map { it.copy(time = affine(requireWhole(it.time))) }
+        return register("level within $levels, starting at $initial, after $all") {
+            val limits = levels.first.toLong() - initial to levels.last.toLong() - initial
+            model.addReservoirConstraint(limits.first, limits.second).also { constraint ->
+                for (event in all) {
+                    val change = event.change.toLong()
+                    if (event.active == null) constraint.addEvent(linear(event.time), change)
+                    else constraint.addOptionalEvent(linear(event.time), change, literal(event.active))
+                }
+            }
+        }
+    }
+
     // -------------------------------------------------------------------------
     // Placement
     // -------------------------------------------------------------------------
@@ -459,20 +936,36 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
      *
      * [x] and [y] hold the allowed positions of its lowest corner, not the container.
      * To keep it inside a container of width 20, add `rectangle.xEnd le 20`.
+     *
+     * @param rotatable Whether the solver may swap width and height.
      */
-    public fun rectangle(name: String? = null, x: LongRange, y: LongRange, width: Long, height: Long): CpRectangle {
-        val fullName = name ?: "_rectangle${sequence++}"
-        return CpRectangle(fullName, interval("$fullName.x", x, width), interval("$fullName.y", y, height))
+    public fun rectangle(
+        name: String? = null,
+        x: LongRange,
+        y: LongRange,
+        width: Long,
+        height: Long,
+        rotatable: Boolean = false,
+    ): CpRectangle {
+        val sides = sides(name, x, y, width, height, rotatable)
+        return CpRectangle(sides.name, CpInterval(sides.horizontal), CpInterval(sides.vertical), sides.rotated)
     }
 
     /** Creates a rectangle. [x] and [y] hold the allowed positions of its lowest corner. */
-    public fun rectangle(name: String? = null, x: IntRange, y: IntRange, width: Int, height: Int): CpRectangle =
-        rectangle(name, x.toLongRange(), y.toLongRange(), width.toLong(), height.toLong())
+    public fun rectangle(
+        name: String? = null,
+        x: IntRange,
+        y: IntRange,
+        width: Int,
+        height: Int,
+        rotatable: Boolean = false,
+    ): CpRectangle = rectangle(name, x.toLongRange(), y.toLongRange(), width.toLong(), height.toLong(), rotatable)
 
     /**
      * Creates a rectangle that may be left out.
      *
      * @param present Decides whether it is placed. A new variable is created by default.
+     * @param rotatable Whether the solver may swap width and height.
      */
     public fun optionalRectangle(
         name: String? = null,
@@ -481,13 +974,15 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
         width: Long,
         height: Long,
         present: CpLiteral? = null,
+        rotatable: Boolean = false,
     ): CpOptionalRectangle {
-        val fullName = name ?: "_rectangle${sequence++}"
-        val placed = present ?: boolVar("$fullName.present")
+        val sides = sides(name, x, y, width, height, rotatable)
+        val placed = present ?: boolVar("${sides.name}.present")
         return CpOptionalRectangle(
-            name = fullName,
-            horizontal = optionalInterval("$fullName.x", x, width, placed),
-            vertical = optionalInterval("$fullName.y", y, height, placed),
+            name = sides.name,
+            horizontal = CpOptionalInterval(sides.horizontal, placed),
+            vertical = CpOptionalInterval(sides.vertical, placed),
+            rotated = sides.rotated,
             present = placed,
         )
     }
@@ -500,8 +995,41 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
         width: Int,
         height: Int,
         present: CpLiteral? = null,
-    ): CpOptionalRectangle =
-        optionalRectangle(name, x.toLongRange(), y.toLongRange(), width.toLong(), height.toLong(), present)
+        rotatable: Boolean = false,
+    ): CpOptionalRectangle = optionalRectangle(
+        name, x.toLongRange(), y.toLongRange(), width.toLong(), height.toLong(), present, rotatable,
+    )
+
+    private class Sides(
+        val name: String,
+        val horizontal: IntervalParts,
+        val vertical: IntervalParts,
+        val rotated: CpBoolVar?,
+    )
+
+    private fun sides(
+        name: String?,
+        x: LongRange,
+        y: LongRange,
+        width: Long,
+        height: Long,
+        rotatable: Boolean,
+    ): Sides {
+        require(width >= 0 && height >= 0) { "Sizes must not be negative, but were $width and $height" }
+        val fullName = name ?: "_rectangle${sequence++}"
+        if (!rotatable || width == height) {
+            return Sides(fullName, fixedParts("$fullName.x", x, width), fixedParts("$fullName.y", y, height), null)
+        }
+        val rotated = boolVar("$fullName.rotated")
+        val turnedWidth = constant(width) + (height - width) * rotated
+        val turnedHeight = constant(height) + (width - height) * rotated
+        return Sides(
+            name = fullName,
+            horizontal = sizedParts("$fullName.x", x, turnedWidth, rotated),
+            vertical = sizedParts("$fullName.y", y, turnedHeight, rotated),
+            rotated = rotated,
+        )
+    }
 
     /** Prevents the rectangles from covering each other. Absent rectangles are ignored. */
     public fun noOverlap2D(vararg rectangles: CpRectangle): CpConstraint = noOverlap2D(rectangles.asIterable())
@@ -575,22 +1103,50 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
         this.listener = listener
     }
 
+    /** Calls [listener] with each line of the CP-SAT search log. */
+    public fun onLog(listener: (String) -> Unit) {
+        logListener = listener
+    }
+
+    /**
+     * Tells the solver which variables to decide first, and which values to try first.
+     *
+     * Strategies are followed in the order they are added. They mostly matter with a single thread.
+     */
+    public fun decisionStrategy(
+        expressions: List<Expression>,
+        variableSelection: VariableSelectionStrategy = VariableSelectionStrategy.CHOOSE_FIRST,
+        valueSelection: DomainReductionStrategy = DomainReductionStrategy.SELECT_MIN_VALUE,
+    ) {
+        val terms = affine(expressions)
+        strategies += { model.addDecisionStrategy(terms.map { linear(it) }, variableSelection, valueSelection) }
+    }
+
     /** Translates the model to CP-SAT without solving it. */
     public fun build(): CpModel = translate().model
 
     private fun translate(): CpTranslation {
-        Loader.loadNativeLibraries()
-        val model = CpModel()
-        val translation = CpTranslation(model, declared.mapValues { (name, variable) ->
-            when (variable) {
-                is CpIntVar -> model.newIntVar(variable.range.first, variable.range.last, name.value)
-                is CpBoolVar -> model.newBoolVar(name.value)
-            }
-        })
+        val translation = declareVariables()
         for (constraint in registered) constraint.addTo(translation)
-        for ((name, value) in hints) model.addHint(translation.variable(name), value)
+        for ((name, value) in hints) translation.model.addHint(translation.variable(name), value)
+        for (strategy in strategies) translation.strategy()
         objective?.let { (goal, expression) -> translation.addObjective(goal, expression) }
         return translation
+    }
+
+    private fun declareVariables(): CpTranslation {
+        Loader.loadNativeLibraries()
+        val model = CpModel()
+        return CpTranslation(model, declared.mapValues { (name, variable) ->
+            when (variable) {
+                is CpBoolVar -> model.newBoolVar(name.value)
+                is CpIntVar -> {
+                    val values = variable.values
+                    if (values == null) model.newIntVar(variable.range.first, variable.range.last, name.value)
+                    else model.newIntVarFromDomain(Domain.fromValues(values.toLongArray()), name.value)
+                }
+            }
+        })
     }
 
     private fun CpTranslation.addObjective(goal: Goal, expression: Expression) {
@@ -616,23 +1172,10 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
      * @throws IllegalStateException if the model is invalid.
      */
     public fun solve(): CpSolution {
-        for (variable in declared.values) variable.solution = null
-
         val translation = translate()
-        val solver = CpSolver()
-        timeLimit?.let { solver.parameters.maxTimeInSeconds = it.toDouble(DurationUnit.SECONDS) }
-        numThreads?.let { solver.parameters.numWorkers = it }
-        solver.parameters.settings()
-
-        val callback = listener?.let { ListenerCallback(it, translation) }
-        val status = if (callback == null) solver.solve(translation.model) else solver.solve(translation.model, callback)
-        callback?.failure?.let { throw it }
-
-        if (status == CpSolverStatus.MODEL_INVALID) {
-            throw IllegalStateException("The model is invalid: ${translation.model.validate()} ${solver.solutionInfo()}".trim())
-        }
+        val (solver, status) = search(translation, listener)
         if (status != CpSolverStatus.OPTIMAL && status != CpSolverStatus.FEASIBLE) {
-            return CpSolution(status, values = null, objective = null, bound = null)
+            return CpSolution(status, values = null, objective = null, bound = null, statistics = solver.statistics())
         }
 
         val values = translation.variables.mapValues { (_, variable) -> solver.value(variable) }
@@ -642,21 +1185,73 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
             values = values,
             objective = objective?.let { solver.objectiveValue() },
             bound = objective?.let { solver.bestObjectiveBound() },
+            statistics = solver.statistics(),
         )
+    }
+
+    private fun CpSolver.statistics() = CpStatistics(wallTime().seconds, numBranches(), numConflicts())
+
+    private fun search(
+        translation: CpTranslation,
+        listener: (CpSearchControl.(CpSolution) -> Unit)?,
+        limit: Duration? = timeLimit,
+        configure: SatParameters.Builder.() -> Unit = {},
+    ): Pair<CpSolver, CpSolverStatus> {
+        for (variable in declared.values) variable.solution = null
+
+        val solver = CpSolver()
+        limit?.let { solver.parameters.maxTimeInSeconds = it.toDouble(DurationUnit.SECONDS) }
+        numThreads?.let { solver.parameters.numWorkers = it }
+        relativeGap?.let { solver.parameters.relativeGapLimit = it }
+        solver.parameters.settings()
+        solver.parameters.configure()
+
+        val guard = CallbackGuard { solver.stopSearch() }
+        logListener?.let { log ->
+            solver.parameters.logSearchProgress = true
+            solver.parameters.logToStdout = false
+            solver.setLogCallback { line -> guard.run { log(line) } }
+        }
+        // CpSolver.setBestBoundCallback is not offered: in OR-Tools 9.15 it crashes the JVM.
+
+        val status =
+            if (listener == null) solver.solve(translation.model)
+            else solver.solve(translation.model, ListenerCallback(listener, translation, guard))
+        guard.failure?.let { throw it }
+
+        check(status != CpSolverStatus.MODEL_INVALID) {
+            "The model is invalid: ${translation.model.validate()} ${solver.solutionInfo()}".trim()
+        }
+        return solver to status
+    }
+
+    /** Runs code called from native threads, which exceptions must never reach. */
+    private class CallbackGuard(private val stopSearch: () -> Unit) {
+
+        @Volatile
+        var failure: Throwable? = null
+            private set
+
+        @Synchronized
+        fun run(block: () -> Unit) {
+            if (failure != null) return
+            try {
+                block()
+            } catch (e: Throwable) {
+                failure = e
+                stopSearch()
+            }
+        }
     }
 
     private inner class ListenerCallback(
         private val listener: CpSearchControl.(CpSolution) -> Unit,
         private val translation: CpTranslation,
+        private val guard: CallbackGuard,
     ) : CpSolverSolutionCallback() {
 
-        var failure: Throwable? = null
-
-        // Called from native code, which exceptions must never reach.
-        @Suppress("TooGenericExceptionCaught")
         override fun onSolutionCallback() {
-            if (failure != null) return
-            try {
+            guard.run {
                 val solution = CpSolution(
                     status = CpSolverStatus.FEASIBLE,
                     values = translation.variables.mapValues { (_, variable) -> value(variable) },
@@ -664,11 +1259,87 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
                     bound = objective?.let { bestObjectiveBound() },
                 )
                 CpSearchControl { stopSearch() }.listener(solution)
-            } catch (e: Throwable) {
-                failure = e
-                stopSearch()
             }
         }
+    }
+
+    /**
+     * Finds every solution of a model without an objective, using a single thread.
+     *
+     * Solutions differ in at least one variable, including the positions of absent optional items.
+     *
+     * @param limit Stops after this many solutions. Without it, the list can become very large.
+     */
+    public fun allSolutions(limit: Int? = null): CpSolutionSet {
+        check(objective == null) { "Finding all solutions requires a model without an objective" }
+        require(limit == null || limit > 0) { "Limit must be positive, but was $limit" }
+        val solutions = mutableListOf<CpSolution>()
+        val userListener = listener
+        val collect: CpSearchControl.(CpSolution) -> Unit = { solution ->
+            // Stopping is not immediate, so more solutions may arrive.
+            if (limit == null || solutions.size < limit) {
+                solutions += solution
+                userListener?.invoke(this, solution)
+            }
+            if (solutions.size == limit) stop()
+        }
+        val (_, status) = search(translate(), collect) {
+            enumerateAllSolutions = true
+            numWorkers = 1
+        }
+        return CpSolutionSet(
+            solutions = solutions,
+            complete = status == CpSolverStatus.OPTIMAL || status == CpSolverStatus.INFEASIBLE,
+        )
+    }
+
+    /**
+     * Finds constraints that cannot hold together, to explain why there is no solution.
+     *
+     * Without any one of them, the others could be satisfied, unless [timeLimit] ends the reduction early.
+     * There can be other conflicts as well. The result is empty if the model has a solution.
+     * Variable ranges are not listed, but can be part of the conflict.
+     *
+     * Example:
+     * ```kotlin
+     * if (!solve().hasSolution) explainInfeasibility().forEach { println(it) }
+     * // opening hours: paint.end <= 16
+     * // paint.start >= 14
+     * ```
+     *
+     * @throws IllegalStateException if [timeLimit] ends the search before a conflict is found.
+     */
+    public fun explainInfeasibility(): List<CpConstraint> {
+        val started = TimeSource.Monotonic.markNow()
+        fun remaining(): Duration? = timeLimit?.let { it - started.elapsedNow() }
+
+        val (status, found) = findConflict(registered.filterNot { it.isDefinition }, remaining())
+        check(status != CpSolverStatus.UNKNOWN) { "The time limit ended the search before a conflict was found" }
+        var conflict = found
+        for (constraint in found) {
+            if (constraint !in conflict) continue
+            val left = remaining()
+            if (left != null && !left.isPositive()) break
+            val (reducedStatus, reduced) = findConflict(conflict - constraint, left)
+            if (reducedStatus == CpSolverStatus.INFEASIBLE) conflict = reduced
+        }
+        return conflict
+    }
+
+    /** Solves with a switch on each candidate, and asks CP-SAT which switches cannot all be on. */
+    private fun findConflict(candidates: List<CpConstraint>, limit: Duration?): Pair<CpSolverStatus, List<CpConstraint>> {
+        val translation = declareVariables()
+        for (constraint in registered) if (constraint.isDefinition) constraint.addTo(translation)
+        val switches = candidates.associateBy { constraint ->
+            val switch = translation.model.newBoolVar("")
+            constraint.addTo(translation, guard = switch)
+            translation.model.addAssumption(switch)
+            switch.index
+        }
+        val (solver, status) = search(translation, listener = null, limit = limit)
+        if (status != CpSolverStatus.INFEASIBLE) return status to emptyList()
+        val indices = solver.sufficientAssumptionsForInfeasibility().toSet()
+        return status to switches.filterKeys { it in indices }.values.toList()
     }
 
     override fun toString(): String = buildString {
@@ -678,7 +1349,10 @@ public class CpModelBuilder internal constructor() : OptimizerExtensions {
         for (variable in declared.values) {
             when (variable) {
                 is CpBoolVar -> appendLine("    (bool) $variable")
-                is CpIntVar -> appendLine("    ${variable.range.first} <= $variable <= ${variable.range.last}")
+                is CpIntVar -> appendLine(
+                    variable.values?.let { "    $variable in $it" }
+                        ?: "    ${variable.range.first} <= $variable <= ${variable.range.last}"
+                )
             }
         }
         appendLine("  Constraints:")

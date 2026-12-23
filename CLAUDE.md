@@ -40,7 +40,7 @@ The linear DSL first collects a plain Kotlin model, then translates it to OR-Too
 **Constraint scopes**: the operators `le`, `eq`, `ge` and the boolean helpers (`and`, `or`, `nOf`, …) exist twice, with different semantics:
 
 - In `SolverConfigurationBuilder` they register the constraint immediately.
-- In `ConstraintBuilder` (inside `constraint { }` or `"name" { }`) they only create a `Constraint`; just the block's return value is registered, so earlier expressions in the block are silently dropped.
+- In `ConstraintBuilder` (inside `constraint { }` or `"name" { }`) they only create a `Constraint`; the block's return value is registered, and creating any other constraint in the block throws. New helpers must therefore create exactly one constraint, through `le`, `eq` or `ge`.
 
 Keep both versions in sync when adding a helper. `Expression.to(Goal)` is likewise defined in both the main builder and `ObjectiveBuilder`.
 
@@ -56,7 +56,9 @@ Keep both versions in sync when adding a helper. `Expression.to(Goal)` is likewi
 - Expressions store `Double`, but CP-SAT needs `Long`. Pass constraint operands through `requireWhole` and numbers through `requireExact`.
 - `maxOf`, `minOf`, `abs` and `product` create a variable whose range is derived with `bounds()`; too narrow a range silently excludes valid solutions.
 - Interval arguments, `allDifferent` and products accept only one variable per argument; `affine()` introduces a helper variable when needed.
-- Exceptions must not leave `onSolutionCallback`, which is called from native code.
+- Every constraint type supports `onlyIf`. Constraints that only compute a helper variable go through `define`, which hides them from `explainInfeasibility()`; use it only if they can never exclude a solution.
+- Code called from native threads must go through `CallbackGuard`, because exceptions must not reach native code.
+- `CpSolver.setBestBoundCallback` crashes the JVM in OR-Tools 9.15, even from plain Java, so it is not offered.
 
 ## Native code hazards
 

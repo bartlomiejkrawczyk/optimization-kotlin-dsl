@@ -4,6 +4,7 @@ import com.google.ortools.sat.CpSolverStatus
 import io.github.bartlomiejkrawczyk.linearsolver.expression.Expression
 import io.github.bartlomiejkrawczyk.linearsolver.expression.VariableName
 import io.github.bartlomiejkrawczyk.linearsolver.utils.OptimizerStringUtils.formatDouble
+import kotlin.time.Duration
 
 /** An immutable snapshot of one solution, or of a search that ended without any. */
 public class CpSolution internal constructor(
@@ -12,6 +13,8 @@ public class CpSolution internal constructor(
     private val values: Map<VariableName, Long>?,
     private val objective: Double?,
     private val bound: Double?,
+    /** Effort spent on the search, or `null` for solutions reported while it is still running. */
+    public val statistics: CpStatistics? = null,
 ) {
     public val optimal: Boolean
         get() = status == CpSolverStatus.OPTIMAL
@@ -59,6 +62,22 @@ public class CpSolution internal constructor(
     public fun print() {
         println(this)
     }
+}
+
+/** Effort spent on a search. */
+public data class CpStatistics(
+    public val wallTime: Duration,
+    public val branches: Long,
+    public val conflicts: Long,
+)
+
+/** Solutions found by [CpModelBuilder.allSolutions]. */
+public class CpSolutionSet internal constructor(
+    private val solutions: List<CpSolution>,
+    /** Whether these are all solutions. False if a limit ended the search early. */
+    public val complete: Boolean,
+) : List<CpSolution> by solutions {
+    override fun toString(): String = "$size solutions" + if (complete) "" else " (incomplete)"
 }
 
 /** Lets an [CpModelBuilder.onSolution] listener end the search. */

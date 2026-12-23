@@ -202,7 +202,7 @@ public interface OptimizerExtensions {
     // -------------------------------------------------------------------------
 
     /**
-     * Sums multiple [Expression]s.
+     * Sums multiple [Expression]s. The sum of nothing is 0.
      *
      * Example:
      * ```kotlin
@@ -211,29 +211,29 @@ public interface OptimizerExtensions {
      */
     @JvmName("sumArray")
     public fun <T : Expression> sum(vararg expressions: T): Expression {
-        return expressions.reduce<Expression, Expression> { a, b -> a + b }
+        return expressions.reduceOrNull<Expression, Expression> { a, b -> a + b } ?: LinearExpression()
     }
 
     /**
-     * Sums all [Expression]s in an [Iterable].
+     * Sums all [Expression]s in an [Iterable]. The sum of nothing is 0.
      */
     @JvmName("sumIterable")
     public fun <T : Expression> sum(expressions: Iterable<T>): Expression {
-        return expressions.reduce<Expression, Expression> { a, b -> a + b }
+        return expressions.reduceOrNull<Expression, Expression> { a, b -> a + b } ?: LinearExpression()
     }
 
     /**
      * Extension to sum all [Expression]s in an [Array].
      */
     public fun <T : Expression> Array<T>.sum(): Expression {
-        return reduce<Expression, Expression> { a, b -> a + b }
+        return reduceOrNull<Expression, Expression> { a, b -> a + b } ?: LinearExpression()
     }
 
     /**
      * Extension to sum all [Expression]s in an [Iterable].
      */
     public fun <T : Expression> Iterable<T>.sum(): Expression {
-        return reduce<Expression, Expression> { a, b -> a + b }
+        return reduceOrNull<Expression, Expression> { a, b -> a + b } ?: LinearExpression()
     }
 
     /**
@@ -246,6 +246,7 @@ public interface OptimizerExtensions {
      */
     @JvmName("avgArray")
     public fun <T : Expression> avg(vararg expressions: T): Expression {
+        require(expressions.isNotEmpty()) { "Cannot average an empty list of expressions" }
         return expressions.sum() / expressions.size
     }
 
@@ -254,6 +255,7 @@ public interface OptimizerExtensions {
      */
     @JvmName("avgCollection")
     public fun <T : Expression> avg(expressions: Collection<T>): Expression {
+        require(expressions.isNotEmpty()) { "Cannot average an empty list of expressions" }
         return expressions.sum() / expressions.size
     }
 
@@ -261,6 +263,7 @@ public interface OptimizerExtensions {
      * Extension to compute average of [Expression]s in an [Array].
      */
     public fun <T : Expression> Array<T>.avg(): Expression {
+        require(isNotEmpty()) { "Cannot average an empty list of expressions" }
         return sum() / size
     }
 
@@ -268,6 +271,7 @@ public interface OptimizerExtensions {
      * Extension to compute average of [Expression]s in a [Collection].
      */
     public fun <T : Expression> Collection<T>.avg(): Expression {
+        require(isNotEmpty()) { "Cannot average an empty list of expressions" }
         return sum() / size
     }
 }

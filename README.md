@@ -118,6 +118,22 @@ val (status, config) = optimize {
 }
 ```
 
+Each constraint block holds exactly one constraint. A block that creates more throws an error, because only the last one
+would be registered.
+
+### Search limits
+
+Large integer problems can take very long to solve to proven optimality. Both limits also exist in the CP-SAT DSL.
+
+```kotlin
+val solution = solve {
+    timeLimit = 30.seconds // FEASIBLE if it ends the search, or NOT_SOLVED if nothing was found
+    relativeGap = 0.05     // accept a solution within about 5% of the best possible value
+
+    // variables, constraints and objective
+}
+```
+
 ### Scheduling (CP-SAT)
 
 `cpSolve` and `cpOptimize` use Google's CP-SAT solver. All variables are integers with a limited range.
@@ -164,6 +180,68 @@ println(solution.objectiveValue) // 9.0
 
 Absent optional items are ignored by `noOverlap`, `cumulative` and `noOverlap2D`, but other constraints on them
 still apply unless limited with `onlyIf item.present`.
+
+### Choosing machines, with setup times and breaks (CP-SAT)
+
+```kotlin
+cpOptimize {
+    val durations = mapOf("robot" to 3, "manual" to 6)
+    val jobs = listOf("red-1", "blue-1", "red-2").map { flexibleInterval(it, start = 0..40, durations = durations) }
+
+    // Changing the color on the robot takes 2 units, but only between consecutive jobs.
+    fun color(item: CpInterval) = item.name.substringBefore("-")
+    sequence(jobs.map { it["robot"] }) { from, to -> if (color(from) == color(to)) 0 else 2 }
+    noOverlap(jobs.map { it["manual"] })
+
+    for (job in jobs) job.avoid(8..<10) // break
+
+    min(maxOf(jobs.map { it.end }))
+    solve()
+    for (job in jobs) println("${job.name}: ${job.selected} from ${job.startValue}")
+}
+```
+
+### Explaining why there is no solution (CP-SAT)
+
+```kotlin
+cpOptimize {
+    val paint = interval("paint", start = 0..24, duration = 5)
+    "opening hours" { paint.end le 16 }
+    "delivery" { paint.start ge 13 }
+    paint.start ne 3
+
+    if (!solve().hasSolution) explainInfeasibility().forEach { println(it) }
+    // opening hours: paint.start + 5 <= 16
+    // delivery: paint.start >= 13
+}
+```
+
+### Shortest round trip (CP-SAT)
+
+```kotlin
+val distances = mapOf(setOf("A", "B") to 4, setOf("B", "C") to 3, setOf("A", "C") to 5)
+val solution = cpSolve {
+    val arcs = arcsBetween(listOf("A", "B", "C"))
+    circuit(arcs)
+    min(arcs.map { distances.getValue(setOf(it.from, it.to)) * it.used }.sum())
+}
+println(solution.objectiveValue) // 12.0
+```
+
+### CP-SAT overview
+
+| Topic | Functions |
+|---|---|
+| Linear | `le`, `ge`, `eq`, `ne`, `within`, `oneOf` |
+| Conditions | `onlyIf` on any constraint, `iff` on linear ones |
+| Boolean | `implies`, `allOf`, `noneOf`, `exactlyOne`, `atMostOne`, `atLeastOne`, `xor` |
+| Derived values | `maxOf`, `minOf`, `abs`, `product`, `quotient`, `remainder`, `element` |
+| Combinations | `allDifferent`, `allowedCombinations`, `forbiddenCombinations`, `inverse`, `automaton` |
+| Scheduling | `interval`, `optionalInterval`, `flexibleInterval`, `noOverlap`, `sequence`, `avoid`, `cumulative`, `reservoir` |
+| Placement | `rectangle`, `optionalRectangle` (both can be `rotatable`), `noOverlap2D` |
+| Routes | `arcsBetween`, `circuit`, `multipleCircuit` |
+| Search | `timeLimit`, `numThreads`, `relativeGap`, `hint`, `decisionStrategy`, `parameters`, `onSolution`, `onLog` |
+| Results | `solve`, `allSolutions`, `explainInfeasibility` |
 
 ## Installation
 

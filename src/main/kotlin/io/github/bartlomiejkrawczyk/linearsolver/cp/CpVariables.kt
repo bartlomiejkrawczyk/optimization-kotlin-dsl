@@ -23,8 +23,13 @@ public sealed class CpVariable(
         get() = solution ?: throw IllegalStateException("Variable $name has no value: there is no solution")
 }
 
-/** An integer variable limited to a range. */
-public class CpIntVar internal constructor(name: VariableName, range: LongRange) : CpVariable(name, range) {
+/** An integer variable limited to a range or a set of values. */
+public class CpIntVar internal constructor(
+    name: VariableName,
+    range: LongRange,
+    /** The only allowed values, or `null` when the whole range is allowed. */
+    internal val values: List<Long>? = null,
+) : CpVariable(name, range) {
     override fun toString(): String = name.value
 }
 

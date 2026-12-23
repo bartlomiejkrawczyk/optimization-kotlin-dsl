@@ -96,7 +96,7 @@ class QuadraticProgrammingTest {
         }
         // The best point of the circle alone is (2.236, 4.472), which the line allows.
         assertEquals(sqrt(125.0), solution.objectiveValue, delta)
-        assertEquals(2.236, solution["x"].solutionValue, 0.01)
+        assertEquals(2.236, solution["x"], 0.01)
     }
 
     @Test

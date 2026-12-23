@@ -8,6 +8,7 @@ import io.github.bartlomiejkrawczyk.linearsolver.optimize
 import io.github.bartlomiejkrawczyk.linearsolver.solve
 import io.github.bartlomiejkrawczyk.linearsolver.solver.SolverType
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -25,16 +26,63 @@ class SolverConfigurationBuilderTest {
 
     // --- validation ---
 
+    private val solvers = listOf(SolverType.SCIP, SolverType.GLOP, SolverType.CBC, SolverType.SAT, SolverType.CLP)
+
     @Test
-    fun `build should require a constraint`() {
-        val error = assertThrows<IllegalStateException> { solve { min(numVar("x")) } }
-        assertTrue(error.message!!.contains("constraint"))
+    fun `constraints should be optional`() {
+        for (type in solvers) {
+            optimize {
+                solver(type)
+                val x = numVar("x", lowerBound = 0, upperBound = 3)
+                max(x)
+                val solution = solve()
+                assertEquals(ResultStatus.OPTIMAL, solution.status, "$type")
+                assertEquals(3.0, x.solutionValue, delta, "$type")
+                assertTrue(constraints.isEmpty() && solution.config.constraints.isEmpty())
+            }
+        }
+        val quadratic = solve {
+            val x = numVar("x", lowerBound = 0, upperBound = 3)
+            max(x * x)
+        }
+        assertEquals(9.0, quadratic.objectiveValue, 1e-3)
     }
 
     @Test
-    fun `build should require an objective`() {
-        val error = assertThrows<IllegalStateException> { solve { numVar("x") le 1 } }
-        assertTrue(error.message!!.contains("Objective"))
+    fun `objective should be optional`() {
+        for (type in solvers) {
+            for (constrained in listOf(true, false)) {
+                val solution = solve {
+                    solver(type)
+                    val x = numVar("x", lowerBound = 0, upperBound = 3)
+                    if (constrained) x ge 2
+                }
+                assertEquals(ResultStatus.OPTIMAL, solution.status, "$type")
+                assertTrue(solution["x"] in (if (constrained) 2.0 - delta else -delta)..(3 + delta))
+                assertThrows<IllegalStateException> { solution.objectiveValue }
+                assertThrows<IllegalStateException> { solution.bestBound }
+                assertFalse("Objective" in solution.toString())
+            }
+        }
+    }
+
+    @Test
+    fun `build should require a variable`() {
+        assertThrows<IllegalStateException> { solve { } }
+    }
+
+    @Test
+    fun `equal constraints should have their own handles`() {
+        optimize {
+            solver(SolverType.GLOP)
+            val x = numVar("x")
+            val first = x le 1
+            val second = x le 1
+            max(x)
+            solve()
+            assertEquals(first.copy(constraint = null), second.copy(constraint = null))
+            assertTrue(first.constraint!!.index() != second.constraint!!.index())
+        }
     }
 
     @Test
@@ -329,7 +377,7 @@ class SolverConfigurationBuilderTest {
         }
         assertEquals(2, solution.constraints.size)
         assertEquals("limit", solution.constraints.first().name())
-        assertEquals(3.0, solution["x"].solutionValue, delta)
+        assertEquals(3.0, solution["x"], delta)
     }
 
     // --- objective ---

@@ -15,6 +15,7 @@ import io.github.bartlomiejkrawczyk.linearsolver.objective.ObjectiveBuilder
 import io.github.bartlomiejkrawczyk.linearsolver.objective.Solution
 import io.github.bartlomiejkrawczyk.linearsolver.solver.SolverType
 import io.github.bartlomiejkrawczyk.linearsolver.tensor.NamedTensor
+import io.github.bartlomiejkrawczyk.linearsolver.tensor.buildTensor
 import io.github.bartlomiejkrawczyk.linearsolver.utils.OptimizerStringUtils.formatDouble
 
 public fun <T> cartesianProduct(lists: List<List<T>>): Sequence<List<T>> {
@@ -391,32 +392,12 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
     /**
      * Generic tensor builder for arbitrary variable types.
      */
-    @Suppress("UNCHECKED_CAST")
     public fun <T, V : Variable> tensorVar(
         tensorKeys: List<List<T>>,
         namePrefix: String? = null,
         variableProvider: (String) -> V,
     ): NamedTensor<T, V> {
-        val tensorVariables = mutableMapOf<T, Any>()
-
-        for (tuple in cartesianProduct(tensorKeys)) {
-            val variableName = (namePrefix ?: "x") + "_" + tuple.joinToString("_")
-
-            var map: MutableMap<T, Any> = tensorVariables
-
-            for (key in tuple.slice(0 until tuple.lastIndex)) {
-                map = map.computeIfAbsent(key) { mutableMapOf<T, Any>() } as MutableMap<T, Any>
-            }
-
-            val variable = variableProvider(variableName)
-
-            map[tuple.last()] = variable
-        }
-
-        return NamedTensor(
-            keys = tensorKeys,
-            values = tensorVariables,
-        )
+        return buildTensor(tensorKeys, namePrefix, variableProvider)
     }
 
     // -------------------------------------------------------------------------

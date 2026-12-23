@@ -15,6 +15,7 @@ It simplifies model creation by providing idiomatic Kotlin syntax while supporti
 - Linear Programming (LP)
 - Integer Programming (IP)
 - Mixed Integer Programming (MIP)
+- Constraint Programming (CP-SAT) for scheduling, placement and assignment
 
 Inspired by [`io.justdevit:simplex-kotlin-dsl`](https://github.com/temofey1989/simplex-kotlin-dsl), this library extends
 its concept to cover a wider range of solver types.
@@ -116,6 +117,53 @@ val (status, config) = optimize {
     solve()
 }
 ```
+
+### Scheduling (CP-SAT)
+
+`cpSolve` and `cpOptimize` use Google's CP-SAT solver. All variables are integers with a limited range.
+
+```kotlin
+cpOptimize {
+    val cut = interval("cut", start = 0..100, duration = 4)
+    val weld = interval("weld", start = 0..100, duration = 3)
+    val paint = optionalInterval("paint", start = 0..100, duration = 5)
+    val rush = boolVar("rush")
+
+    noOverlap(cut, weld, paint)
+    weld.start ge cut.end
+    paint.start ge weld.end onlyIf paint.present
+    paint.present eq 1 onlyIf !rush
+
+    min(maxOf(cut.end, weld.end) + 10 * rush)
+    timeLimit = 10.seconds
+    solve()
+
+    println("weld runs from ${weld.startValue} to ${weld.endValue}") // 4 to 7
+    println("paint is included: ${paint.isPresent}") // true
+}
+```
+
+Use `cumulative(capacity = 5, cut to 2, weld to 4)` when tasks share a limited resource.
+
+### Placement (CP-SAT)
+
+```kotlin
+val solution = cpSolve {
+    // x and y are the allowed positions of the lowest corner, not the container.
+    val a = rectangle("a", x = 0..20, y = 0..10, width = 5, height = 3)
+    val b = rectangle("b", x = 0..20, y = 0..10, width = 4, height = 6)
+    noOverlap2D(a, b)
+
+    // Smallest container width when the height is limited to 6
+    a.yEnd le 6
+    b.yEnd le 6
+    min(maxOf(a.xEnd, b.xEnd))
+}
+println(solution.objectiveValue) // 9.0
+```
+
+Absent optional items are ignored by `noOverlap`, `cumulative` and `noOverlap2D`, but other constraints on them
+still apply unless limited with `onlyIf item.present`.
 
 ## Installation
 

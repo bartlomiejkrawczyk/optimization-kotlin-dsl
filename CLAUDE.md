@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-Published Kotlin library (`io.github.bartlomiejkrawczyk:optimization-kotlin-dsl`) wrapping the Google OR-Tools `MPSolver` in a DSL for LP, IP and MIP problems. Built with a JDK 25 toolchain, but the published bytecode and JDK API are limited to Java 17 for consumers. Kotlin API and language version are pinned to 2.3, below the compiler plugin version, so newer language features are unavailable.
+Published Kotlin library (`io.github.bartlomiejkrawczyk:optimization-kotlin-dsl`) wrapping Google OR-Tools in two DSLs: `MPSolver` for LP, IP and MIP problems, and CP-SAT (package `cp`) for scheduling and placement. Built with a JDK 25 toolchain, but the published bytecode and JDK API are limited to Java 17 for consumers. Kotlin API and language version are pinned to 2.3, below the compiler plugin version, so newer language features are unavailable.
 
 ## Commands
 
@@ -29,7 +29,7 @@ Credentials (`GITHUB_ACTOR`, `GITHUB_TOKEN`, and for publishing `GPG_*` and `OSS
 
 ## Architecture
 
-The DSL first collects a plain Kotlin model, then translates it to OR-Tools in one step:
+The linear DSL first collects a plain Kotlin model, then translates it to OR-Tools in one step:
 
 1. **Entry points** (`OptimizerDSL.kt`): `solve { }` runs the block, then builds, solves and returns a `Solution`. `optimize { }` only runs the block and returns its value, so the caller must call `solve()` inside it. This allows reading `solutionValue`s or solving repeatedly within the block.
 2. **Collection** (`model/SolverConfigurationBuilder.kt`): the DSL receiver, holding mutable `variables`, `constraints` and a single `objective` (the last one set wins).
@@ -45,6 +45,18 @@ The DSL first collects a plain Kotlin model, then translates it to OR-Tools in o
 Keep both versions in sync when adding a helper. `Expression.to(Goal)` is likewise defined in both the main builder and `ObjectiveBuilder`.
 
 **Tensors** (`tensor/NamedTensor.kt`): nested maps indexed by named keys, used both for data (with `defaultValueProvider` for missing cells) and for variables created by `vector*Var` / `tensor*Var`. `subTensor` slices, using the `wildcard` key to keep a dimension.
+
+## CP-SAT (`cp/`)
+
+`cpSolve { }` / `cpOptimize { }` run on `CpModelBuilder`, which is separate from the linear builder and shares only `Expression`, `OptimizerExtensions` and `NamedTensor`. Differences worth knowing:
+
+- `CpVariable` implements `Expression` but not `Variable`, which exposes `MPVariable`.
+- There is no `ConstraintBuilder`: every constraint registers immediately, and `"name" { }` only names what is registered inside it.
+- Each `CpConstraint` holds a lambda that adds it to the native model through `CpTranslation`, so a new constraint only needs a builder function.
+- Expressions store `Double`, but CP-SAT needs `Long`. Pass constraint operands through `requireWhole` and numbers through `requireExact`.
+- `maxOf`, `minOf`, `abs` and `product` create a variable whose range is derived with `bounds()`; too narrow a range silently excludes valid solutions.
+- Interval arguments, `allDifferent` and products accept only one variable per argument; `affine()` introduces a helper variable when needed.
+- Exceptions must not leave `onSolutionCallback`, which is called from native code.
 
 ## Native code hazards
 

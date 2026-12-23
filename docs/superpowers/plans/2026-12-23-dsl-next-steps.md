@@ -142,8 +142,8 @@ Produces: `fun rankedGoals(block: RankedGoalsBuilder.() -> Unit)` in both builde
 
 For each goal: solve; stop if the status is not `OPTIMAL`; otherwise limit the goal to its value plus `allowedLoss`, and hint the solution to the next solve. The linear DSL adds a rounding margin of `1e-6 * max(1, |value|)`; CP-SAT is exact.
 
-- [ ] Tests in both DSLs: cost before lateness and the reverse give different known results; `allowedLoss` trades as expected; `min` followed by `max`; one goal equals plain `min`; no goals throw; infeasible at the first goal; time limit during the second goal gives `FEASIBLE` with the first goal's solution; soft penalties count in the first goal; replacing with `min` and back; CP-SAT rejects fractions in all but the last goal
-- [ ] Implement
+- [x] Tests in both DSLs: cost before lateness and the reverse give different known results; `allowedLoss` trades as expected; `min` followed by `max`; one goal equals plain `min`; no goals throw; infeasible at the first goal; time limit during the second goal gives `FEASIBLE` with the first goal's solution; soft penalties count in the first goal; replacing with `min` and back; CP-SAT rejects fractions in all but the last goal
+- [x] Implement
 
 ## Order and size
 

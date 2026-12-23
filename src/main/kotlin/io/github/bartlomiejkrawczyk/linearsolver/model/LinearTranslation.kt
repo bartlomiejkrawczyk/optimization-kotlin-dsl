@@ -12,12 +12,15 @@ import io.github.bartlomiejkrawczyk.linearsolver.expression.BooleanVariable
 import io.github.bartlomiejkrawczyk.linearsolver.expression.IntegerVariable
 import io.github.bartlomiejkrawczyk.linearsolver.expression.NumericVariable
 import io.github.bartlomiejkrawczyk.linearsolver.expression.Parameter
+import io.github.bartlomiejkrawczyk.linearsolver.expression.Polynomial
 import io.github.bartlomiejkrawczyk.linearsolver.expression.QuadraticExpression
 import io.github.bartlomiejkrawczyk.linearsolver.expression.Variable
 import io.github.bartlomiejkrawczyk.linearsolver.expression.VariableName
 import io.github.bartlomiejkrawczyk.linearsolver.expression.combine
+import io.github.bartlomiejkrawczyk.linearsolver.expression.valueWith
 import io.github.bartlomiejkrawczyk.linearsolver.objective.Goal
 import io.github.bartlomiejkrawczyk.linearsolver.objective.Objective
+import io.github.bartlomiejkrawczyk.linearsolver.objective.RankedGoal
 import io.github.bartlomiejkrawczyk.linearsolver.objective.hasSolution
 import io.github.bartlomiejkrawczyk.linearsolver.solver.SolverType
 import java.util.Collections
@@ -42,6 +45,9 @@ internal class LinearTranslation(
     softConstraints: List<SoftConstraint>,
     definitions: List<Definition>,
     objective: Objective?,
+    private val rankedGoals: List<RankedGoal<Polynomial>>,
+    /** The worst value allowed for each of the first ranked goals, which were optimized before. */
+    goalLimits: List<Double>,
     hints: Map<VariableName, Double>,
     private val timeLimit: Duration?,
     private val numThreads: Int?,
@@ -61,8 +67,7 @@ internal class LinearTranslation(
     /** The native constraint of each soft constraint, or `null` for those in [scip]. */
     val softConstraints: List<MPConstraint?>
 
-    /** The variables that add up to the violation of each soft constraint. */
-    private val violations: List<List<MPVariable>>
+    private val soft: List<SoftConstraint> = softConstraints
 
     val config: SolverConfiguration
 
@@ -81,7 +86,6 @@ internal class LinearTranslation(
         nativeVariables = variables.associate { it.name to create(it) }
         // Created before anything else, because ScipModel numbers its own variables after all of these.
         val slacks = softConstraints.mapIndexed { index, soft -> createSlacks(index, soft.constraint.relationship) }
-        violations = slacks.map { it.values.toList() }
         scip = ScipModel(declaredCount = variables.size + hiddenVariables.size) { declared(it).index() }
         this.constraints = constraints.map { create(it) }
         this.softConstraints = softConstraints.zip(slacks) { soft, slack -> create(soft.constraint, slack.keys) }
@@ -91,9 +95,18 @@ internal class LinearTranslation(
             solver.makeConstraint(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY)
         }
         objective?.let { create(it) }
-        val direction = if (objective?.goal == Goal.MAX) -1 else 1
-        for ((soft, slack) in softConstraints.zip(violations)) {
-            for (variable in slack) solver.objective().setCoefficient(variable, direction * soft.penalty)
+        // Penalties belong to the first goal, so later ones only keep them within its limit.
+        val penaltySign = if ((rankedGoals.firstOrNull()?.goal ?: objective?.goal) == Goal.MAX) -1 else 1
+        val penalties = softConstraints.zip(slacks).flatMap { (soft, slack) ->
+            slack.keys.map { Parameter(it.name, penaltySign * soft.penalty) }
+        }
+        if (goalLimits.isEmpty()) {
+            for (cost in penalties) solver.objective().setCoefficient(declared(cost.name), cost.coefficient)
+        }
+        for ((index, limit) in goalLimits.withIndex()) {
+            val goal = rankedGoals[index]
+            val expression = combine(QuadraticExpression(), goal.expression, sign = 1.0)
+            limit(goal.goal, if (index == 0) penalties.fold(expression) { sum, cost -> sum + cost } else expression, limit)
         }
         if (hints.isNotEmpty()) {
             solver.setHint(hints.keys.map { declared(it) }.toTypedArray(), hints.values.toDoubleArray())
@@ -153,15 +166,27 @@ internal class LinearTranslation(
             scip.addConditional(constraint.name, expression, lowerBound, upperBound, constraint.conditions)
             return null
         }
+        return create(constraint.name, expression, lowerBound, upperBound)
+    }
+
+    /** Keeps an earlier goal from getting worse than [worst]. */
+    private fun limit(goal: Goal, expression: QuadraticExpression, worst: Double) {
+        val bound = worst - expression.constant
+        when (goal) {
+            Goal.MIN -> create(name = null, expression.withoutZeros(), Double.NEGATIVE_INFINITY, bound)
+            Goal.MAX -> create(name = null, expression.withoutZeros(), bound, Double.POSITIVE_INFINITY)
+        }
+    }
+
+    /** The bounds do not include the constant of the expression. */
+    private fun create(name: String?, expression: QuadraticExpression, lowerBound: Double, upperBound: Double): MPConstraint? {
         if (expression.quadraticCoefficients.isNotEmpty()) {
-            scip.addQuadratic(constraint.name, expression, lowerBound, upperBound)
+            scip.addQuadratic(name, expression, lowerBound, upperBound)
             return null
         }
-        val native = if (constraint.name != null) {
-            solver.makeConstraint(lowerBound, upperBound, constraint.name)
-        } else {
-            solver.makeConstraint(lowerBound, upperBound)
-        }
+        val native =
+            if (name != null) solver.makeConstraint(lowerBound, upperBound, name)
+            else solver.makeConstraint(lowerBound, upperBound)
         for ((name, coefficient) in expression.coefficients) native.setCoefficient(declared(name), coefficient)
         return native
     }
@@ -184,8 +209,29 @@ internal class LinearTranslation(
         coefficients = coefficients.filterValues { it != 0.0 },
     )
 
-    /** How much each soft constraint is violated. Only available after a solve with a solution. */
-    fun violations(): List<Double> = violations.map { slack -> slack.sumOf { it.solutionValue() }.coerceAtLeast(0.0) }
+    /**
+     * How much each soft constraint is violated. Only available after a solve with a solution.
+     *
+     * The hidden variables can be larger than that when the current goal does not minimize them.
+     */
+    fun violations(): List<Double> = soft.map { it.constraint }.map { constraint ->
+        val difference = value(constraint.left) - value(constraint.right)
+        val range = (constraint.upperBound ?: constraint.right.constant) - constraint.right.constant
+        val above = if (constraint.relationship == Relationship.GREATER_EQUALS) 0.0 else difference - range
+        val below = if (constraint.relationship == Relationship.LESS_EQUALS) 0.0 else -difference
+        if (constraint.conditions.all { value(it) > 0.5 }) maxOf(0.0, above, below) else 0.0
+    }
+
+    /** The value of each ranked goal, with penalties in the first. Only available after a solve with a solution. */
+    fun goalValues(): List<Double> {
+        val penalties = soft.zip(violations()) { constraint, violation -> constraint.penalty * violation }.sum()
+        return rankedGoals.mapIndexed { index, goal ->
+            val penalty = if (index > 0) 0.0 else if (goal.goal == Goal.MIN) penalties else -penalties
+            value(goal.expression) + penalty
+        }
+    }
+
+    private fun value(expression: Polynomial): Double = expression.valueWith { declared(it).solutionValue() }
 
     fun solve(relativeGap: Double?, tolerance: Double): MPSolver.ResultStatus =
         if (scip.isEmpty) solveLinear(relativeGap, tolerance)

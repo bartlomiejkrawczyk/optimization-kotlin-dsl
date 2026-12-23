@@ -12,14 +12,20 @@ import io.github.bartlomiejkrawczyk.linearsolver.expression.*
 import io.github.bartlomiejkrawczyk.linearsolver.objective.Goal
 import io.github.bartlomiejkrawczyk.linearsolver.objective.Objective
 import io.github.bartlomiejkrawczyk.linearsolver.objective.ObjectiveBuilder
+import io.github.bartlomiejkrawczyk.linearsolver.objective.RankedGoal
+import io.github.bartlomiejkrawczyk.linearsolver.objective.RankedGoalsBuilder
 import io.github.bartlomiejkrawczyk.linearsolver.objective.Solution
 import io.github.bartlomiejkrawczyk.linearsolver.objective.hasSolution
+import io.github.bartlomiejkrawczyk.linearsolver.objective.provenBound
 import io.github.bartlomiejkrawczyk.linearsolver.solver.SolverType
 import io.github.bartlomiejkrawczyk.linearsolver.tensor.NamedTensor
 import io.github.bartlomiejkrawczyk.linearsolver.tensor.buildTensor
 import io.github.bartlomiejkrawczyk.linearsolver.utils.OptimizerStringUtils.formatDouble
 import kotlin.time.Duration
 import kotlin.time.TimeSource
+
+/** Relative rounding margin when an earlier goal becomes a limit, so that its own solution stays allowed. */
+private const val GOAL_MARGIN = 1e-6
 
 public fun <T> cartesianProduct(lists: List<List<T>>): Sequence<List<T>> {
     return lists.fold(sequenceOf(emptyList())) { acc, list ->
@@ -111,9 +117,18 @@ public open class SolverConfigurationBuilder : ConstraintScope() {
     public var sequence: Int = 1
 
     /**
-     * The optimization objective (either MIN or MAX).
+     * The optimization objective (either MIN or MAX). Setting it replaces the goals of [rankedGoals].
      */
     public var objective: Objective? = null
+        set(value) {
+            field = value
+            goals = emptyList()
+        }
+
+    private var goals: List<RankedGoal<Polynomial>> = emptyList()
+
+    internal val goalDescriptions: List<String>
+        get() = goals.map { it.toString() }
 
     /**
      * All registered variables in the model, keyed by their [VariableName].
@@ -942,6 +957,31 @@ public open class SolverConfigurationBuilder : ConstraintScope() {
         return newObjective
     }
 
+    /**
+     * Sets several goals, from the most to the least important. Replaces any earlier objective.
+     *
+     * The model is solved once for each goal, and each solve keeps the results of the goals before it. A later goal
+     * can only worsen an earlier one by its `allowedLoss`, plus a rounding margin of about a millionth of its value.
+     *
+     * [timeLimit] covers all goals together. If it ends the search, the best solution so far is returned as `FEASIBLE`.
+     * Penalties of [softly] belong to the first goal.
+     *
+     * Example:
+     * ```kotlin
+     * rankedGoals {
+     *     min(cost, allowedLoss = 100)
+     *     min(lateness)
+     * }
+     * println(solve().goalValues)
+     * ```
+     */
+    public fun rankedGoals(block: RankedGoalsBuilder.() -> Unit) {
+        val newGoals = RankedGoalsBuilder().apply(block).goals.toList()
+        require(newGoals.isNotEmpty()) { "Ranked goals need at least one goal" }
+        objective = null
+        goals = newGoals
+    }
+
     // -------------------------------------------------------------------------
     // Model building
     // -------------------------------------------------------------------------
@@ -963,6 +1003,10 @@ public open class SolverConfigurationBuilder : ConstraintScope() {
             objective?.let {
                 appendLine("  Objective:")
                 appendLine("    $it")
+            }
+            if (goals.isNotEmpty()) {
+                appendLine("  Ranked goals:")
+                for (goal in goals) appendLine("    $goal")
             }
             appendLine("  Variables:")
             for (variable in variables.values) {
@@ -1019,9 +1063,10 @@ public open class SolverConfigurationBuilder : ConstraintScope() {
      * ```
      *
      * @throws IllegalStateException for models with products of variables, `onlyIf`, [maxOf], [minOf] or [abs],
-     * because `MPSolver` cannot hold them. Use [solve].
+     * because `MPSolver` cannot hold them, and for several [rankedGoals]. Use [solve].
      */
     public fun build(): SolverConfiguration {
+        check(goals.size <= 1) { "An MPSolver cannot hold several ranked goals. Call solve() instead." }
         forgetResults()
         val translation = translate()
         check(translation.scip.isEmpty) {
@@ -1034,7 +1079,9 @@ public open class SolverConfigurationBuilder : ConstraintScope() {
     private fun translate(
         constraints: List<Constraint> = this.constraints,
         softConstraints: List<SoftConstraint> = this.softConstraints,
-        objective: Objective? = this.objective,
+        objective: Objective? = goals.firstOrNull()?.toObjective() ?: this.objective,
+        goalLimits: List<Double> = emptyList(),
+        hints: Map<VariableName, Double> = this.hints,
         timeLimit: Duration? = this.timeLimit,
     ): LinearTranslation = LinearTranslation(
         type = solver ?: throw IllegalStateException("Choose solver"),
@@ -1043,10 +1090,14 @@ public open class SolverConfigurationBuilder : ConstraintScope() {
         softConstraints = softConstraints.toList(),
         definitions = definitions.toList(),
         objective = objective,
+        rankedGoals = goals,
+        goalLimits = goalLimits,
         hints = hints,
         timeLimit = timeLimit,
         numThreads = numThreads,
     )
+
+    private fun RankedGoal<Polynomial>.toObjective() = Objective(expression, goal)
 
     /** Makes the results in [translation] readable through the variables, constraints and objective. */
     private fun bind(translation: LinearTranslation) {
@@ -1095,8 +1146,69 @@ public open class SolverConfigurationBuilder : ConstraintScope() {
      */
     public fun solve(): Solution {
         forgetResults()
+        if (goals.isNotEmpty()) return solveRanked()
         val translation = translate()
-        val status = translation.solve(relativeGap, tolerance)
+        return finish(translation, translation.solve(relativeGap, tolerance))
+    }
+
+    /** Optimizes one goal after another, keeping the results of earlier ones as limits. */
+    private fun solveRanked(): Solution {
+        val started = TimeSource.Monotonic.markNow()
+        val limits = mutableListOf<Double>()
+        var firstBound: Double? = null
+        var best: LinearTranslation? = null
+
+        for ((index, goal) in goals.withIndex()) {
+            val left = timeLimit?.let { it - started.elapsedNow() }
+            val previous = best
+            if (previous != null && left != null && !left.isPositive()) {
+                return finish(previous, MPSolver.ResultStatus.FEASIBLE, firstBound)
+            }
+            val translation = translate(
+                objective = goal.toObjective(),
+                goalLimits = limits,
+                hints = previous?.values() ?: hints,
+                timeLimit = left,
+            )
+            val status = translation.solve(relativeGap, tolerance)
+
+            if (!status.hasSolution) {
+                if (previous == null || status == MPSolver.ResultStatus.UNBOUNDED) return finish(translation, status)
+                // The previous solution is allowed, so the model is feasible. Some solvers call unbounded models infeasible.
+                val unbounded = status == MPSolver.ResultStatus.INFEASIBLE &&
+                        translate(objective = null, goalLimits = limits, timeLimit = left)
+                            .solve(relativeGap = null, tolerance).hasSolution
+                if (unbounded) return finish(translation, MPSolver.ResultStatus.UNBOUNDED)
+                return finish(previous, MPSolver.ResultStatus.FEASIBLE, firstBound)
+            }
+
+            if (index == 0) firstBound = translation.config.provenBound(status)
+            val value = translation.goalValues()[index]
+            if (status != MPSolver.ResultStatus.OPTIMAL) {
+                val previousValue = previous?.goalValues()?.get(index)
+                val isWorse = previousValue != null &&
+                        (if (goal.goal == Goal.MIN) value > previousValue else value < previousValue)
+                return finish(if (isWorse) previous else translation, MPSolver.ResultStatus.FEASIBLE, firstBound)
+            }
+            best = translation
+            val loss = goal.allowedLoss + GOAL_MARGIN * maxOf(1.0, kotlin.math.abs(value))
+            limits += if (goal.goal == Goal.MIN) value + loss else value - loss
+        }
+        return finish(checkNotNull(best), MPSolver.ResultStatus.OPTIMAL, firstBound)
+    }
+
+    private fun LinearTranslation.values(): Map<VariableName, Double> =
+        variables.keys.zip(config.variables) { name, variable -> name to variable.solutionValue() }.toMap()
+
+    private fun finish(
+        translation: LinearTranslation,
+        status: MPSolver.ResultStatus,
+        firstGoalBound: Double? = null,
+    ): Solution {
+        if (goals.isNotEmpty() && status.hasSolution) {
+            translation.config.goalValues = translation.goalValues()
+            translation.config.firstGoalBound = firstGoalBound
+        }
         if (status.hasSolution) {
             bind(translation)
             for ((soft, violation) in softConstraints.zip(translation.violations())) soft.result = violation

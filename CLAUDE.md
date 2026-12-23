@@ -46,6 +46,8 @@ The linear DSL first collects a plain Kotlin model, then translates it to OR-Too
 
 **Soft constraints**: `softly` keeps its constraint apart from `constraints`. `LinearTranslation` relaxes it with hidden variables for the violation and adds their cost to the native objective, so neither shows up in the model of the user. In CP-SAT, `softly` replaces the registered constraint with a relaxed definition, using `CpConstraint.limits`; set that for new constraints that limit an expression to a range.
 
+**Ranked goals**: `rankedGoals` solves once per goal and turns the result of each into a limit for the next (`solveRanked()` in the linear DSL, `solve()` in CP-SAT). Penalties belong to the first goal, so the variables for violations can be too large after later goals: compute violations from the real values, as `LinearTranslation.violations()` and `CpSoftConstraint.tighten` do.
+
 **Explaining conflicts**: `explainInfeasibility()` solves parts of the constraints with `findConflict` (`model/ConflictSearch.kt`). It translates without binding, so earlier results stay readable.
 
 **Constraint scopes**: the operators `le`, `eq`, `ge` and the boolean helpers (`and`, `or`, `nOf`, …) live once in `ConstraintScope`, and act through its `add`:

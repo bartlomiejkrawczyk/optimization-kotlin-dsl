@@ -347,6 +347,7 @@ public final class io/github/bartlomiejkrawczyk/linearsolver/cp/CpModelBuilder :
 	public final fun product ([Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;)Lio/github/bartlomiejkrawczyk/linearsolver/cp/CpIntVar;
 	public final fun quotient (Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;)Lio/github/bartlomiejkrawczyk/linearsolver/cp/CpIntVar;
 	public final fun quotient (Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;Ljava/lang/Number;)Lio/github/bartlomiejkrawczyk/linearsolver/cp/CpIntVar;
+	public final fun rankedGoals (Lkotlin/jvm/functions/Function1;)V
 	public final fun rectangle (Ljava/lang/String;Lkotlin/ranges/IntRange;Lkotlin/ranges/IntRange;IIZ)Lio/github/bartlomiejkrawczyk/linearsolver/cp/CpRectangle;
 	public final fun rectangle (Ljava/lang/String;Lkotlin/ranges/LongRange;Lkotlin/ranges/LongRange;JJZ)Lio/github/bartlomiejkrawczyk/linearsolver/cp/CpRectangle;
 	public static synthetic fun rectangle$default (Lio/github/bartlomiejkrawczyk/linearsolver/cp/CpModelBuilder;Ljava/lang/String;Lkotlin/ranges/IntRange;Lkotlin/ranges/IntRange;IIZILjava/lang/Object;)Lio/github/bartlomiejkrawczyk/linearsolver/cp/CpRectangle;
@@ -408,6 +409,39 @@ public final class io/github/bartlomiejkrawczyk/linearsolver/cp/CpOptionalRectan
 	public final fun getPresent ()Lio/github/bartlomiejkrawczyk/linearsolver/cp/CpLiteral;
 }
 
+public final class io/github/bartlomiejkrawczyk/linearsolver/cp/CpRankedGoalsBuilder : io/github/bartlomiejkrawczyk/linearsolver/model/OptimizerExtensions {
+	public fun avg (Ljava/util/Collection;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;
+	public fun avg ([Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;
+	public fun avgArray ([Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;
+	public fun avgCollection (Ljava/util/Collection;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;
+	public final fun max (Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;Ljava/lang/Number;)V
+	public static synthetic fun max$default (Lio/github/bartlomiejkrawczyk/linearsolver/cp/CpRankedGoalsBuilder;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;Ljava/lang/Number;ILjava/lang/Object;)V
+	public final fun min (Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;Ljava/lang/Number;)V
+	public static synthetic fun min$default (Lio/github/bartlomiejkrawczyk/linearsolver/cp/CpRankedGoalsBuilder;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;Ljava/lang/Number;ILjava/lang/Object;)V
+	public fun minus (Ljava/lang/Number;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/LinearExpression;
+	public fun minus (Ljava/lang/Number;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Parameter;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/LinearExpression;
+	public fun minus (Ljava/lang/Number;Lio/github/bartlomiejkrawczyk/linearsolver/expression/QuadraticExpression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/QuadraticExpression;
+	public fun minus (Ljava/lang/Number;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Variable;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/LinearExpression;
+	public fun plus (Ljava/lang/Number;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/LinearExpression;
+	public fun plus (Ljava/lang/Number;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Parameter;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/LinearExpression;
+	public fun plus (Ljava/lang/Number;Lio/github/bartlomiejkrawczyk/linearsolver/expression/QuadraticExpression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/QuadraticExpression;
+	public fun plus (Ljava/lang/Number;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Variable;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/LinearExpression;
+	public fun sum (Ljava/lang/Iterable;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;
+	public fun sum ([Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;
+	public fun sumArray ([Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;
+	public fun sumIterable (Ljava/lang/Iterable;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;
+	public fun sumPolynomialArray ([Lio/github/bartlomiejkrawczyk/linearsolver/expression/Polynomial;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/QuadraticExpression;
+	public fun sumPolynomialIterable (Ljava/lang/Iterable;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/QuadraticExpression;
+	public fun sumPolynomials (Ljava/lang/Iterable;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/QuadraticExpression;
+	public fun times (Ljava/lang/Number;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/LinearExpression;
+	public fun times (Ljava/lang/Number;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Parameter;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;
+	public fun times (Ljava/lang/Number;Lio/github/bartlomiejkrawczyk/linearsolver/expression/QuadraticExpression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/QuadraticExpression;
+	public fun times (Ljava/lang/Number;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Variable;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;
+	public fun x (Ljava/lang/Number;I)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Parameter;
+	public fun x (Ljava/lang/Number;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Variable;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Parameter;
+	public fun x (Ljava/lang/Number;Ljava/lang/String;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Parameter;
+}
+
 public class io/github/bartlomiejkrawczyk/linearsolver/cp/CpRectangle {
 	public final fun getHeight ()Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;
 	public final fun getHeightValue ()J
@@ -446,6 +480,7 @@ public final class io/github/bartlomiejkrawczyk/linearsolver/cp/CpSoftConstraint
 public final class io/github/bartlomiejkrawczyk/linearsolver/cp/CpSolution {
 	public final fun get (Ljava/lang/String;)J
 	public final fun getBestBound ()D
+	public final fun getGoalValues ()Ljava/util/List;
 	public final fun getHasSolution ()Z
 	public final fun getObjectiveValue ()D
 	public final fun getOptimal ()Z
@@ -996,6 +1031,7 @@ public class io/github/bartlomiejkrawczyk/linearsolver/model/SolverConfiguration
 	public static synthetic fun orVar$default (Lio/github/bartlomiejkrawczyk/linearsolver/model/SolverConfigurationBuilder;Lio/github/bartlomiejkrawczyk/linearsolver/expression/BooleanVariable;Lio/github/bartlomiejkrawczyk/linearsolver/expression/BooleanVariable;Ljava/lang/String;ILjava/lang/Object;)Lkotlin/Pair;
 	public static synthetic fun orVar$default (Lio/github/bartlomiejkrawczyk/linearsolver/model/SolverConfigurationBuilder;[Lio/github/bartlomiejkrawczyk/linearsolver/expression/BooleanVariable;Ljava/lang/String;ILjava/lang/Object;)Lkotlin/Pair;
 	public final fun print ()V
+	public final fun rankedGoals (Lkotlin/jvm/functions/Function1;)V
 	public final fun requireFalse (Lio/github/bartlomiejkrawczyk/linearsolver/expression/BooleanVariable;)Lio/github/bartlomiejkrawczyk/linearsolver/constraint/Constraint;
 	public final fun requireTrue (Lio/github/bartlomiejkrawczyk/linearsolver/expression/BooleanVariable;)Lio/github/bartlomiejkrawczyk/linearsolver/constraint/Constraint;
 	public final fun setConstraints (Ljava/util/List;)V
@@ -1098,6 +1134,39 @@ public class io/github/bartlomiejkrawczyk/linearsolver/objective/ObjectiveBuilde
 	public fun x (Ljava/lang/Number;Ljava/lang/String;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Parameter;
 }
 
+public final class io/github/bartlomiejkrawczyk/linearsolver/objective/RankedGoalsBuilder : io/github/bartlomiejkrawczyk/linearsolver/model/OptimizerExtensions {
+	public fun avg (Ljava/util/Collection;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;
+	public fun avg ([Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;
+	public fun avgArray ([Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;
+	public fun avgCollection (Ljava/util/Collection;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;
+	public final fun max (Lio/github/bartlomiejkrawczyk/linearsolver/expression/Polynomial;Ljava/lang/Number;)V
+	public static synthetic fun max$default (Lio/github/bartlomiejkrawczyk/linearsolver/objective/RankedGoalsBuilder;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Polynomial;Ljava/lang/Number;ILjava/lang/Object;)V
+	public final fun min (Lio/github/bartlomiejkrawczyk/linearsolver/expression/Polynomial;Ljava/lang/Number;)V
+	public static synthetic fun min$default (Lio/github/bartlomiejkrawczyk/linearsolver/objective/RankedGoalsBuilder;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Polynomial;Ljava/lang/Number;ILjava/lang/Object;)V
+	public fun minus (Ljava/lang/Number;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/LinearExpression;
+	public fun minus (Ljava/lang/Number;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Parameter;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/LinearExpression;
+	public fun minus (Ljava/lang/Number;Lio/github/bartlomiejkrawczyk/linearsolver/expression/QuadraticExpression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/QuadraticExpression;
+	public fun minus (Ljava/lang/Number;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Variable;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/LinearExpression;
+	public fun plus (Ljava/lang/Number;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/LinearExpression;
+	public fun plus (Ljava/lang/Number;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Parameter;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/LinearExpression;
+	public fun plus (Ljava/lang/Number;Lio/github/bartlomiejkrawczyk/linearsolver/expression/QuadraticExpression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/QuadraticExpression;
+	public fun plus (Ljava/lang/Number;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Variable;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/LinearExpression;
+	public fun sum (Ljava/lang/Iterable;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;
+	public fun sum ([Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;
+	public fun sumArray ([Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;
+	public fun sumIterable (Ljava/lang/Iterable;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;
+	public fun sumPolynomialArray ([Lio/github/bartlomiejkrawczyk/linearsolver/expression/Polynomial;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/QuadraticExpression;
+	public fun sumPolynomialIterable (Ljava/lang/Iterable;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/QuadraticExpression;
+	public fun sumPolynomials (Ljava/lang/Iterable;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/QuadraticExpression;
+	public fun times (Ljava/lang/Number;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/LinearExpression;
+	public fun times (Ljava/lang/Number;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Parameter;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;
+	public fun times (Ljava/lang/Number;Lio/github/bartlomiejkrawczyk/linearsolver/expression/QuadraticExpression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/QuadraticExpression;
+	public fun times (Ljava/lang/Number;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Variable;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;
+	public fun x (Ljava/lang/Number;I)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Parameter;
+	public fun x (Ljava/lang/Number;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Variable;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Parameter;
+	public fun x (Ljava/lang/Number;Ljava/lang/String;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Parameter;
+}
+
 public final class io/github/bartlomiejkrawczyk/linearsolver/objective/Solution : io/github/bartlomiejkrawczyk/linearsolver/model/OrToolsConfiguration {
 	public fun <init> (Lcom/google/ortools/linearsolver/MPSolver$ResultStatus;Lio/github/bartlomiejkrawczyk/linearsolver/model/SolverConfiguration;Lio/github/bartlomiejkrawczyk/linearsolver/model/SolverConfigurationBuilder;)V
 	public final fun component1 ()Lcom/google/ortools/linearsolver/MPSolver$ResultStatus;
@@ -1112,6 +1181,7 @@ public final class io/github/bartlomiejkrawczyk/linearsolver/objective/Solution 
 	public final fun getBuilder ()Lio/github/bartlomiejkrawczyk/linearsolver/model/SolverConfigurationBuilder;
 	public final fun getConfig ()Lio/github/bartlomiejkrawczyk/linearsolver/model/SolverConfiguration;
 	public fun getConstraints ()Ljava/util/List;
+	public final fun getGoalValues ()Ljava/util/List;
 	public final fun getHasSolution ()Z
 	public fun getObjective ()Lcom/google/ortools/linearsolver/MPObjective;
 	public final fun getObjectiveValue ()D

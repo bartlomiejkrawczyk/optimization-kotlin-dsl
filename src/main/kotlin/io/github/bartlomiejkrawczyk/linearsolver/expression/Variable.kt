@@ -301,8 +301,34 @@ public interface Variable : Expression {
 public open class BooleanVariable(
     override val name: VariableName,
     override var variable: MPVariable? = null,
-) : Variable {
+) : Variable, BooleanLiteral {
+
+    override val booleanValue: Boolean
+        get() = super<Variable>.booleanValue
+
+    override fun not(): BooleanLiteral = NegatedVariable(this)
+
     override fun toString(): String = "(bool) $name"
+}
+
+/** A boolean variable or its negation, such as `open` or `!open`. In arithmetic it counts as 0 or 1. */
+public sealed interface BooleanLiteral : Expression {
+
+    /** Whether this is true in the latest solution. */
+    public val booleanValue: Boolean
+
+    /** Returns the opposite, without creating a variable. */
+    public operator fun not(): BooleanLiteral
+}
+
+private class NegatedVariable(private val negated: BooleanVariable) : BooleanLiteral {
+    override val coefficients: Map<VariableName, Double> = mapOf(negated.name to -1.0)
+    override val constant: Double = 1.0
+    override val booleanValue: Boolean get() = !negated.booleanValue
+    override fun not(): BooleanLiteral = negated
+    override fun equals(other: Any?): Boolean = other is NegatedVariable && other.negated == negated
+    override fun hashCode(): Int = -negated.hashCode()
+    override fun toString(): String = "!${negated.name}"
 }
 
 public interface BoundedVariable : Variable {

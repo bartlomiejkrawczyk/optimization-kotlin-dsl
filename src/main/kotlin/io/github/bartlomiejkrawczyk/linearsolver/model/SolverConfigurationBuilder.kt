@@ -120,6 +120,8 @@ public open class SolverConfigurationBuilder : ConstraintScope() {
     /** List of all constraints in the model. */
     public var constraints: MutableList<Constraint> = mutableListOf()
 
+    private val definitions = mutableListOf<Definition>()
+
     private val hints = mutableMapOf<VariableName, Double>()
 
     /**
@@ -166,6 +168,7 @@ public open class SolverConfigurationBuilder : ConstraintScope() {
         variables = mutableMapOf()
         constraints = mutableListOf()
         hints.clear()
+        definitions.clear()
     }
 
     // -------------------------------------------------------------------------
@@ -584,10 +587,43 @@ public open class SolverConfigurationBuilder : ConstraintScope() {
     }
 
     /**
-     * Creates a variable representing the maximum among expressions.
+     * Creates a variable that always equals the largest of [expressions].
      *
-     * Note: To ensure this variable is minimized correctly, include it in the objective
-     * (e.g., minimize this value or add it with a small epsilon weight).
+     * Only SCIP, the default solver, supports it.
+     *
+     * Example:
+     * ```kotlin
+     * val busiest = maxOf(mondayHours, tuesdayHours)
+     * busiest le 1.2 * average
+     * ```
+     */
+    public fun maxOf(vararg expressions: Expression): NumericVariable = maxOf(expressions.asIterable())
+
+    /** Creates a variable that always equals the largest of [expressions]. Only SCIP supports it. */
+    public fun maxOf(expressions: Iterable<Expression>): NumericVariable = define(ExactFunction.MAX, expressions)
+
+    /** Creates a variable that always equals the smallest of [expressions]. Only SCIP supports it. */
+    public fun minOf(vararg expressions: Expression): NumericVariable = minOf(expressions.asIterable())
+
+    /** Creates a variable that always equals the smallest of [expressions]. Only SCIP supports it. */
+    public fun minOf(expressions: Iterable<Expression>): NumericVariable = define(ExactFunction.MIN, expressions)
+
+    /** Creates a variable that always equals the absolute value of [expression]. Only SCIP supports it. */
+    public fun abs(expression: Expression): NumericVariable = define(ExactFunction.ABS, listOf(expression))
+
+    private fun define(function: ExactFunction, expressions: Iterable<Expression>): NumericVariable {
+        val operands = expressions.toList()
+        require(operands.isNotEmpty()) { "At least one expression is needed" }
+        val result = numVar()
+        definitions += Definition(result, function, operands)
+        return result
+    }
+
+    /**
+     * Creates a variable that is at least the maximum among expressions.
+     *
+     * It only equals the maximum if the objective minimizes it. Otherwise it can be larger, without any warning.
+     * [maxOf] is always exact, but needs SCIP.
      *
      * Example:
      * ```kotlin
@@ -605,10 +641,10 @@ public open class SolverConfigurationBuilder : ConstraintScope() {
     }
 
     /**
-     * Creates a variable representing the minimum among expressions.
+     * Creates a variable that is at most the minimum among expressions.
      *
-     * Note: To ensure this variable is maximized correctly, include it in the objective
-     * (e.g., maximize this value or add it with a small epsilon weight).
+     * It only equals the minimum if the objective maximizes it. Otherwise it can be smaller, without any warning.
+     * [minOf] is always exact, but needs SCIP.
      *
      * Example:
      * ```kotlin
@@ -628,8 +664,8 @@ public open class SolverConfigurationBuilder : ConstraintScope() {
     /**
      * Creates variables and constraint representing the absolute value of an expression.
      *
-     * Note: To ensure the absolute value is minimized correctly, include the resulting expression
-     * in the objective function. In case of maximization, maximize the negative of the expression.
+     * It only equals the absolute value if the objective minimizes the resulting expression, or maximizes its
+     * negative. Otherwise it can be larger, without any warning. [abs] is always exact, but needs SCIP.
      *
      * Example:
      * ```kotlin
@@ -920,6 +956,9 @@ public open class SolverConfigurationBuilder : ConstraintScope() {
             for (constraint in constraints) {
                 appendLine("    $constraint")
             }
+            for (definition in definitions) {
+                appendLine("    $definition")
+            }
         }
     }
 
@@ -945,13 +984,14 @@ public open class SolverConfigurationBuilder : ConstraintScope() {
      * }.build()
      * ```
      *
-     * @throws IllegalStateException for quadratic models, because `MPSolver` can only hold linear ones. Use [solve].
+     * @throws IllegalStateException for models with products of variables, `onlyIf`, [maxOf], [minOf] or [abs],
+     * because `MPSolver` cannot hold them. Use [solve].
      */
     public fun build(): SolverConfiguration {
         forgetResults()
         val translation = translate()
-        check(translation.quadratic.isEmpty) {
-            "A quadratic model cannot be built as an MPSolver. Call solve() instead."
+        check(translation.scip.isEmpty) {
+            "An MPSolver cannot hold products of variables, onlyIf, maxOf, minOf or abs. Call solve() instead."
         }
         bind(translation)
         return translation.config
@@ -961,6 +1001,7 @@ public open class SolverConfigurationBuilder : ConstraintScope() {
         type = solver ?: throw IllegalStateException("Choose solver"),
         variables = variables.values.toList(),
         constraints = constraints.toList(),
+        definitions = definitions.toList(),
         objective = objective,
         hints = hints,
         timeLimit = timeLimit,

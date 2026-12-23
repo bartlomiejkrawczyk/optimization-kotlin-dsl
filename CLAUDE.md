@@ -40,7 +40,9 @@ The linear DSL first collects a plain Kotlin model, then translates it to OR-Too
 
 **Expressions** (`expression/`): `Expression` is a map of `VariableName` to coefficient plus a constant. `Variable` and `Parameter` (coefficient × variable) override the operators to avoid building a `LinearExpression` where possible, so operator changes usually have to be made in all of them. Operators with a `Number` on the left live in `OptimizerExtensions`, which all DSL builders implement. Variables are identified by name, so names must be unique within a builder.
 
-**Quadratic models**: `Expression * Expression` gives a `QuadraticExpression`. It shares only `Polynomial` with `Expression`, so linear-only code rejects it at compile time instead of dropping its products. Constraints and objectives accept any `Polynomial`. `MPSolver` cannot hold products, so `model/QuadraticModel.kt` keeps them, joins them with the exported linear part in `solve()`, and loads the result back. The public `build()` throws for such models.
+**Quadratic models**: `Expression * Expression` gives a `QuadraticExpression`. It shares only `Polynomial` with `Expression`, so linear-only code rejects it at compile time instead of dropping its products. Constraints and objectives accept any `Polynomial`.
+
+**SCIP-only parts** (`model/ScipModel.kt`): `MPSolver` cannot hold products, conditions (`onlyIf`) or exact `maxOf`, `minOf` and `abs`. `ScipModel` keeps them, joins them with the exported linear part in `solve()`, and loads the result back. The public `build()` and LP export throw for such models, and other solvers are rejected. Its hidden helper variables are numbered after the declared ones and must not leave the class.
 
 **Constraint scopes**: the operators `le`, `eq`, `ge` and the boolean helpers (`and`, `or`, `nOf`, …) live once in `ConstraintScope`, and act through its `add`:
 

@@ -126,6 +126,30 @@ would be registered.
 
 `x + y within 1..5` and `x within 0.5..2.5` limit a value from both sides in one constraint.
 
+### Conditions and exact values
+
+`onlyIf` applies a constraint only when a boolean is true. `maxOf`, `minOf` and `abs` create a variable that always has
+the exact value. They need the SCIP solver, which is the default.
+
+```kotlin
+val solution = solve {
+    val north = numVar("north", lowerBound = 0, upperBound = 100)
+    val south = numVar("south", lowerBound = 0, upperBound = 100)
+    val open = boolVar("open") // whether the north warehouse is open
+
+    north eq 0 onlyIf !open
+    north ge 20 onlyIf open
+    north + south eq 90
+    abs(north - south) le 30
+
+    min(2 * north + 3 * south + 40 * open)
+}
+println(solution["north"]) // about 60
+```
+
+On other solvers, `maxVar`, `minVar` and `absoluteVar` are available, but they are only exact when the objective pushes
+them towards the right value.
+
 ### Search limits and hints
 
 Large integer problems can take very long to solve to proven optimality. Both limits also exist in the CP-SAT DSL.

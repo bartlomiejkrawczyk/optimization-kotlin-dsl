@@ -37,6 +37,7 @@ internal class LinearTranslation(
     private val type: SolverType,
     variables: List<Variable>,
     constraints: List<Constraint>,
+    definitions: List<Definition>,
     objective: Objective?,
     hints: Map<VariableName, Double>,
     private val timeLimit: Duration?,
@@ -46,9 +47,9 @@ internal class LinearTranslation(
     private val nativeVariables: Map<VariableName, MPVariable>
 
     /** The parts of the model that [MPSolver] cannot hold. */
-    val quadratic: QuadraticModel = QuadraticModel(::declared)
+    val scip: ScipModel
 
-    /** The native constraint of each constraint, or `null` for quadratic ones. */
+    /** The native constraint of each constraint, or `null` for those in [scip]. */
     val constraints: List<MPConstraint?>
 
     val config: SolverConfiguration
@@ -66,7 +67,9 @@ internal class LinearTranslation(
         timeLimit?.takeIf { it.isFinite() }?.let { solver.setTimeLimit(it.inWholeMilliseconds.coerceAtLeast(1)) }
 
         nativeVariables = variables.associate { it.name to create(it) }
+        scip = ScipModel(declaredCount = variables.size) { declared(it).index() }
         this.constraints = constraints.map { create(it) }
+        definitions.forEach { scip.addDefinition(it) }
         // CLP fails on models without constraints, so it gets one that allows everything.
         if (constraints.isEmpty() && (type == SolverType.CLP || type == SolverType.CLP_LINEAR_PROGRAMMING)) {
             solver.makeConstraint(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY)
@@ -76,8 +79,8 @@ internal class LinearTranslation(
             solver.setHint(hints.keys.map { declared(it) }.toTypedArray(), hints.values.toDoubleArray())
         }
 
-        check(quadratic.isEmpty || type == SolverType.SCIP || type == SolverType.SCIP_MIXED_INTEGER_PROGRAMMING) {
-            "Only SCIP can solve quadratic models, but the solver is $type"
+        check(scip.isEmpty || type == SolverType.SCIP || type == SolverType.SCIP_MIXED_INTEGER_PROGRAMMING) {
+            "Only SCIP supports products of variables, onlyIf, maxOf, minOf and abs, but the solver is $type"
         }
         config = SolverConfiguration(
             solver = solver,
@@ -85,7 +88,7 @@ internal class LinearTranslation(
             constraints = this.constraints.filterNotNull(),
             objective = solver.objective(),
         )
-        config.isQuadratic = !quadratic.isEmpty
+        config.needsScip = !scip.isEmpty
         for (handle in config.variables + config.constraints + config.objective) solverOfHandle[handle] = solver
     }
 
@@ -110,8 +113,12 @@ internal class LinearTranslation(
             else -> limit
         }
 
+        if (constraint.conditions.isNotEmpty()) {
+            scip.addConditional(constraint.name, expression, lowerBound, upperBound, constraint.conditions)
+            return null
+        }
         if (expression.quadraticCoefficients.isNotEmpty()) {
-            quadratic.addConstraint(constraint.name, expression, lowerBound, upperBound)
+            scip.addQuadratic(constraint.name, expression, lowerBound, upperBound)
             return null
         }
         val native = if (constraint.name != null) {
@@ -133,7 +140,7 @@ internal class LinearTranslation(
         for ((name, coefficient) in expression.coefficients) native.setCoefficient(declared(name), coefficient)
         native.setOffset(expression.constant)
         val products = expression.withoutZeros()
-        if (products.quadraticCoefficients.isNotEmpty()) quadratic.setObjective(products)
+        if (products.quadraticCoefficients.isNotEmpty()) scip.setObjective(products)
     }
 
     private fun QuadraticExpression.withoutZeros() = copy(
@@ -142,8 +149,8 @@ internal class LinearTranslation(
     )
 
     fun solve(relativeGap: Double?, tolerance: Double): MPSolver.ResultStatus =
-        if (quadratic.isEmpty) solveLinear(relativeGap, tolerance)
-        else quadratic.solve(solver, timeLimit, relativeGap, numThreads)
+        if (scip.isEmpty) solveLinear(relativeGap, tolerance)
+        else scip.solve(solver, timeLimit, relativeGap, numThreads)
 
     private fun solveLinear(relativeGap: Double?, tolerance: Double): MPSolver.ResultStatus {
         val parameters = MPSolverParameters()

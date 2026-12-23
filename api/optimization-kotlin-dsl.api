@@ -7,18 +7,20 @@ public abstract interface annotation class io/github/bartlomiejkrawczyk/linearso
 }
 
 public final class io/github/bartlomiejkrawczyk/linearsolver/constraint/Constraint {
-	public fun <init> (Ljava/lang/String;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Polynomial;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Polynomial;Lio/github/bartlomiejkrawczyk/linearsolver/constraint/Relationship;Lcom/google/ortools/linearsolver/MPConstraint;Ljava/lang/Double;)V
-	public synthetic fun <init> (Ljava/lang/String;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Polynomial;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Polynomial;Lio/github/bartlomiejkrawczyk/linearsolver/constraint/Relationship;Lcom/google/ortools/linearsolver/MPConstraint;Ljava/lang/Double;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Polynomial;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Polynomial;Lio/github/bartlomiejkrawczyk/linearsolver/constraint/Relationship;Lcom/google/ortools/linearsolver/MPConstraint;Ljava/lang/Double;Ljava/util/List;)V
+	public synthetic fun <init> (Ljava/lang/String;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Polynomial;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Polynomial;Lio/github/bartlomiejkrawczyk/linearsolver/constraint/Relationship;Lcom/google/ortools/linearsolver/MPConstraint;Ljava/lang/Double;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Lio/github/bartlomiejkrawczyk/linearsolver/expression/Polynomial;
 	public final fun component3 ()Lio/github/bartlomiejkrawczyk/linearsolver/expression/Polynomial;
 	public final fun component4 ()Lio/github/bartlomiejkrawczyk/linearsolver/constraint/Relationship;
 	public final fun component5 ()Lcom/google/ortools/linearsolver/MPConstraint;
 	public final fun component6 ()Ljava/lang/Double;
-	public final fun copy (Ljava/lang/String;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Polynomial;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Polynomial;Lio/github/bartlomiejkrawczyk/linearsolver/constraint/Relationship;Lcom/google/ortools/linearsolver/MPConstraint;Ljava/lang/Double;)Lio/github/bartlomiejkrawczyk/linearsolver/constraint/Constraint;
-	public static synthetic fun copy$default (Lio/github/bartlomiejkrawczyk/linearsolver/constraint/Constraint;Ljava/lang/String;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Polynomial;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Polynomial;Lio/github/bartlomiejkrawczyk/linearsolver/constraint/Relationship;Lcom/google/ortools/linearsolver/MPConstraint;Ljava/lang/Double;ILjava/lang/Object;)Lio/github/bartlomiejkrawczyk/linearsolver/constraint/Constraint;
+	public final fun component7 ()Ljava/util/List;
+	public final fun copy (Ljava/lang/String;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Polynomial;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Polynomial;Lio/github/bartlomiejkrawczyk/linearsolver/constraint/Relationship;Lcom/google/ortools/linearsolver/MPConstraint;Ljava/lang/Double;Ljava/util/List;)Lio/github/bartlomiejkrawczyk/linearsolver/constraint/Constraint;
+	public static synthetic fun copy$default (Lio/github/bartlomiejkrawczyk/linearsolver/constraint/Constraint;Ljava/lang/String;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Polynomial;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Polynomial;Lio/github/bartlomiejkrawczyk/linearsolver/constraint/Relationship;Lcom/google/ortools/linearsolver/MPConstraint;Ljava/lang/Double;Ljava/util/List;ILjava/lang/Object;)Lio/github/bartlomiejkrawczyk/linearsolver/constraint/Constraint;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBasisStatus ()Lcom/google/ortools/linearsolver/MPSolver$BasisStatus;
+	public final fun getConditions ()Ljava/util/List;
 	public final fun getConstraint ()Lcom/google/ortools/linearsolver/MPConstraint;
 	public final fun getDualValue ()D
 	public final fun getLeft ()Lio/github/bartlomiejkrawczyk/linearsolver/expression/Polynomial;
@@ -27,6 +29,9 @@ public final class io/github/bartlomiejkrawczyk/linearsolver/constraint/Constrai
 	public final fun getRight ()Lio/github/bartlomiejkrawczyk/linearsolver/expression/Polynomial;
 	public final fun getUpperBound ()Ljava/lang/Double;
 	public fun hashCode ()I
+	public final fun onlyIf (Lio/github/bartlomiejkrawczyk/linearsolver/expression/BooleanLiteral;)Lio/github/bartlomiejkrawczyk/linearsolver/constraint/Constraint;
+	public final fun onlyIf ([Lio/github/bartlomiejkrawczyk/linearsolver/expression/BooleanLiteral;)Lio/github/bartlomiejkrawczyk/linearsolver/constraint/Constraint;
+	public final fun setConditions (Ljava/util/List;)V
 	public final fun setConstraint (Lcom/google/ortools/linearsolver/MPConstraint;)V
 	public fun toString ()Ljava/lang/String;
 }
@@ -507,7 +512,27 @@ public abstract class io/github/bartlomiejkrawczyk/linearsolver/cp/CpVariable : 
 	public fun unaryMinus ()Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;
 }
 
-public class io/github/bartlomiejkrawczyk/linearsolver/expression/BooleanVariable : io/github/bartlomiejkrawczyk/linearsolver/expression/Variable {
+public abstract interface class io/github/bartlomiejkrawczyk/linearsolver/expression/BooleanLiteral : io/github/bartlomiejkrawczyk/linearsolver/expression/Expression {
+	public abstract fun getBooleanValue ()Z
+	public abstract fun not ()Lio/github/bartlomiejkrawczyk/linearsolver/expression/BooleanLiteral;
+}
+
+public final class io/github/bartlomiejkrawczyk/linearsolver/expression/BooleanLiteral$DefaultImpls {
+	public static fun div (Lio/github/bartlomiejkrawczyk/linearsolver/expression/BooleanLiteral;Ljava/lang/Number;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;
+	public static fun getConstant (Lio/github/bartlomiejkrawczyk/linearsolver/expression/BooleanLiteral;)D
+	public static fun getQuadraticCoefficients (Lio/github/bartlomiejkrawczyk/linearsolver/expression/BooleanLiteral;)Ljava/util/Map;
+	public static fun minus (Lio/github/bartlomiejkrawczyk/linearsolver/expression/BooleanLiteral;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/LinearExpression;
+	public static fun minus (Lio/github/bartlomiejkrawczyk/linearsolver/expression/BooleanLiteral;Lio/github/bartlomiejkrawczyk/linearsolver/expression/QuadraticExpression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/QuadraticExpression;
+	public static fun minus (Lio/github/bartlomiejkrawczyk/linearsolver/expression/BooleanLiteral;Ljava/lang/Number;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/LinearExpression;
+	public static fun plus (Lio/github/bartlomiejkrawczyk/linearsolver/expression/BooleanLiteral;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/LinearExpression;
+	public static fun plus (Lio/github/bartlomiejkrawczyk/linearsolver/expression/BooleanLiteral;Lio/github/bartlomiejkrawczyk/linearsolver/expression/QuadraticExpression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/QuadraticExpression;
+	public static fun plus (Lio/github/bartlomiejkrawczyk/linearsolver/expression/BooleanLiteral;Ljava/lang/Number;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/LinearExpression;
+	public static fun times (Lio/github/bartlomiejkrawczyk/linearsolver/expression/BooleanLiteral;Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/QuadraticExpression;
+	public static fun times (Lio/github/bartlomiejkrawczyk/linearsolver/expression/BooleanLiteral;Ljava/lang/Number;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;
+	public static fun unaryMinus (Lio/github/bartlomiejkrawczyk/linearsolver/expression/BooleanLiteral;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;
+}
+
+public class io/github/bartlomiejkrawczyk/linearsolver/expression/BooleanVariable : io/github/bartlomiejkrawczyk/linearsolver/expression/BooleanLiteral, io/github/bartlomiejkrawczyk/linearsolver/expression/Variable {
 	public synthetic fun <init> (Ljava/lang/String;Lcom/google/ortools/linearsolver/MPVariable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun <init> (Ljava/lang/String;Lcom/google/ortools/linearsolver/MPVariable;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun div (Ljava/lang/Number;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;
@@ -525,6 +550,7 @@ public class io/github/bartlomiejkrawczyk/linearsolver/expression/BooleanVariabl
 	public fun minus (Lio/github/bartlomiejkrawczyk/linearsolver/expression/QuadraticExpression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/QuadraticExpression;
 	public fun minus (Lio/github/bartlomiejkrawczyk/linearsolver/expression/Variable;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;
 	public fun minus (Ljava/lang/Number;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/LinearExpression;
+	public fun not ()Lio/github/bartlomiejkrawczyk/linearsolver/expression/BooleanLiteral;
 	public fun plus (Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/LinearExpression;
 	public fun plus (Lio/github/bartlomiejkrawczyk/linearsolver/expression/Parameter;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;
 	public fun plus (Lio/github/bartlomiejkrawczyk/linearsolver/expression/QuadraticExpression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/QuadraticExpression;
@@ -902,6 +928,7 @@ public class io/github/bartlomiejkrawczyk/linearsolver/model/SolverConfiguration
 
 public class io/github/bartlomiejkrawczyk/linearsolver/model/SolverConfigurationBuilder : io/github/bartlomiejkrawczyk/linearsolver/constraint/ConstraintScope {
 	public fun <init> ()V
+	public final fun abs (Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/NumericVariable;
 	public final fun absoluteVar (Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;)Lkotlin/Triple;
 	public final fun andVar (Lio/github/bartlomiejkrawczyk/linearsolver/expression/BooleanVariable;Lio/github/bartlomiejkrawczyk/linearsolver/expression/BooleanVariable;Ljava/lang/String;)Lkotlin/Pair;
 	public final fun andVar ([Lio/github/bartlomiejkrawczyk/linearsolver/expression/BooleanVariable;Ljava/lang/String;)Lkotlin/Pair;
@@ -931,10 +958,14 @@ public class io/github/bartlomiejkrawczyk/linearsolver/model/SolverConfiguration
 	public final fun invoke (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lio/github/bartlomiejkrawczyk/linearsolver/constraint/Constraint;
 	public final fun max (Lio/github/bartlomiejkrawczyk/linearsolver/expression/Polynomial;)Lio/github/bartlomiejkrawczyk/linearsolver/objective/Objective;
 	public final fun max (Lkotlin/jvm/functions/Function1;)Lio/github/bartlomiejkrawczyk/linearsolver/objective/Objective;
+	public final fun maxOf (Ljava/lang/Iterable;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/NumericVariable;
+	public final fun maxOf ([Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/NumericVariable;
 	public final fun maxVar ([Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;)Lkotlin/Pair;
 	public final fun maxmin ([Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;)Lkotlin/Triple;
 	public final fun min (Lio/github/bartlomiejkrawczyk/linearsolver/expression/Polynomial;)Lio/github/bartlomiejkrawczyk/linearsolver/objective/Objective;
 	public final fun min (Lkotlin/jvm/functions/Function1;)Lio/github/bartlomiejkrawczyk/linearsolver/objective/Objective;
+	public final fun minOf (Ljava/lang/Iterable;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/NumericVariable;
+	public final fun minOf ([Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;)Lio/github/bartlomiejkrawczyk/linearsolver/expression/NumericVariable;
 	public final fun minVar ([Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;)Lkotlin/Pair;
 	public final fun minmax ([Lio/github/bartlomiejkrawczyk/linearsolver/expression/Expression;)Lkotlin/Triple;
 	public final fun notVar (Lio/github/bartlomiejkrawczyk/linearsolver/expression/BooleanVariable;Ljava/lang/String;)Lkotlin/Pair;

@@ -2,6 +2,8 @@ package io.github.bartlomiejkrawczyk.linearsolver.constraint
 
 import com.google.ortools.linearsolver.MPConstraint
 import com.google.ortools.linearsolver.MPSolver
+import io.github.bartlomiejkrawczyk.linearsolver.expression.BooleanLiteral
+import io.github.bartlomiejkrawczyk.linearsolver.expression.BooleanVariable
 import io.github.bartlomiejkrawczyk.linearsolver.expression.Polynomial
 import io.github.bartlomiejkrawczyk.linearsolver.utils.OptimizerStringUtils.formatDouble
 
@@ -24,6 +26,7 @@ import io.github.bartlomiejkrawczyk.linearsolver.utils.OptimizerStringUtils.form
  * @property right Right-hand side expression, or the lower bound of a [Relationship.WITHIN] constraint.
  * @property relationship Type of relation.
  * @property upperBound Upper bound of a [Relationship.WITHIN] constraint, otherwise `null`.
+ * @property conditions The constraint only applies when all of these are true. See [onlyIf].
  */
 public data class Constraint(
     val name: String? = null,
@@ -32,7 +35,24 @@ public data class Constraint(
     val relationship: Relationship,
     var constraint: MPConstraint? = null,
     val upperBound: Double? = null,
+    var conditions: List<BooleanLiteral> = emptyList(),
 ) {
+    /**
+     * Applies this constraint only when [condition] is true. Repeated calls add conditions.
+     *
+     * Only SCIP, the default solver, supports conditions.
+     *
+     * Example:
+     * ```kotlin
+     * shipped le 100 onlyIf open
+     * shipped eq 0 onlyIf !open
+     * ```
+     */
+    public infix fun onlyIf(condition: BooleanLiteral): Constraint = apply { conditions = conditions + condition }
+
+    /** Applies this constraint only when all [conditions] are true. */
+    public fun onlyIf(vararg conditions: BooleanLiteral): Constraint = apply { this.conditions += conditions }
+
     /** Integer solvers have no dual values, but OR-Tools would return a meaningless number. */
     internal var hasDualValues: Boolean = true
 
@@ -75,6 +95,7 @@ public data class Constraint(
 
             if (relationship == Relationship.WITHIN) {
                 append("$right <= $left <= ${formatDouble(upperBound ?: Double.POSITIVE_INFINITY)}")
+                appendConditions()
                 return@buildString
             }
 
@@ -88,6 +109,13 @@ public data class Constraint(
             }
 
             append(" $right")
+            appendConditions()
         }
+    }
+
+    private fun StringBuilder.appendConditions() {
+        if (conditions.isEmpty()) return
+        val names = conditions.map { if (it is BooleanVariable) it.name.value else it.toString() }
+        append(" only if ${names.joinToString(" and ")}")
     }
 }

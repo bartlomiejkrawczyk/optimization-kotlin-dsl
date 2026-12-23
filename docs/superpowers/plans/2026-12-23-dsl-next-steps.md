@@ -85,15 +85,15 @@ Produces: `public interface BooleanLiteral : Expression`, implemented by `Boolea
 
 Translation in `ScipModel`: with several conditions, a hidden boolean `z >= sum(conditions) - (n - 1)` becomes the indicator. For quadratic constraints, a hidden free variable `t` equals the expression, and the indicator limits `t`.
 
-- [ ] Tests: compare with brute force over all values of two conditions, negated or not, for `le`, `eq`, `ge` and `within`; quadratic; in a named block; on unbounded variables; kept by `copy()`; GLOP, CBC and SAT throw and name SCIP; `toString()` ends with `only if a and !b`
-- [ ] Implement
+- [x] Tests: compare with brute force over all values of two conditions, negated or not, for `le`, `eq`, `ge` and `within`; quadratic; in a named block; on unbounded variables; kept by `copy()`; GLOP, CBC and SAT throw and name SCIP; `toString()` ends with `only if a and !b`
+- [x] Implement
 
 ### Task 7: `maxOf`, `minOf`, `abs`
 
-Produces: `maxOf(vararg Expression): NumericVariable`, the same for `Iterable`, `minOf` alike, `abs(Expression): NumericVariable`, all in `SolverConfigurationBuilder`. Operands that are not plain variables get a hidden variable. Constants use the constant field of the native constraint.
+Produces: `maxOf(vararg Expression): NumericVariable`, the same for `Iterable`, `minOf` alike, `abs(Expression): NumericVariable`, all in `SolverConfigurationBuilder`. Operands that are not plain variables get a hidden variable. So do constants, which keeps one path for all operands.
 
-- [ ] Tests: each function both minimized and maximized, for example `maxOf` of ranges 1..4 and 2..9 gives 2 and 9; negative values; constants; one operand; the same operand twice; no operands throw; on unbounded variables; combined with `onlyIf`
-- [ ] Implement; add the warning to `maxVar`, `minVar` and `absoluteVar`
+- [x] Tests: each function both minimized and maximized, for example `maxOf` of ranges 1..4 and 2..9 gives 2 and 9; negative values; constants; one operand; the same operand twice; no operands throw; on unbounded variables; combined with `onlyIf`
+- [x] Implement; add the warning to `maxVar`, `minVar` and `absoluteVar`
 
 ## Phase 4: explaining conflicts
 

@@ -28,6 +28,6 @@ public open class SolverConfiguration(
     override val constraints: List<MPConstraint>,
     override val objective: MPObjective,
 ) : OrToolsConfiguration {
-    /** Whether the model has quadratic parts, which [solver] does not know about. */
-    internal var isQuadratic: Boolean = false
+    /** Whether the model has parts that [solver] does not know about. */
+    internal var needsScip: Boolean = false
 }

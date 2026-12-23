@@ -3,8 +3,8 @@ package io.github.bartlomiejkrawczyk.linearsolver.constraint
 import com.google.ortools.linearsolver.MPConstraint
 import com.google.ortools.linearsolver.MPSolver
 import io.github.bartlomiejkrawczyk.linearsolver.expression.BooleanLiteral
-import io.github.bartlomiejkrawczyk.linearsolver.expression.BooleanVariable
 import io.github.bartlomiejkrawczyk.linearsolver.expression.Polynomial
+import io.github.bartlomiejkrawczyk.linearsolver.expression.Variable
 import io.github.bartlomiejkrawczyk.linearsolver.utils.OptimizerStringUtils.formatDouble
 
 /**
@@ -94,12 +94,12 @@ public data class Constraint(
             }
 
             if (relationship == Relationship.WITHIN) {
-                append("$right <= $left <= ${formatDouble(upperBound ?: Double.POSITIVE_INFINITY)}")
+                append("${describe(right)} <= ${describe(left)} <= ${formatDouble(upperBound ?: Double.POSITIVE_INFINITY)}")
                 appendConditions()
                 return@buildString
             }
 
-            append("$left ")
+            append("${describe(left)} ")
 
             when (relationship) {
                 Relationship.LESS_EQUALS -> append("<=")
@@ -108,14 +108,18 @@ public data class Constraint(
                 Relationship.WITHIN -> {}
             }
 
-            append(" $right")
+            append(" ${describe(right)}")
             appendConditions()
         }
     }
 
+    /** Leaves out the type that variables show on their own, such as `(int) x`. */
+    private fun describe(expression: Polynomial): String =
+        if (expression is Variable) expression.name.value else expression.toString()
+
     private fun StringBuilder.appendConditions() {
         if (conditions.isEmpty()) return
-        val names = conditions.map { if (it is BooleanVariable) it.name.value else it.toString() }
+        val names = conditions.map { describe(it) }
         append(" only if ${names.joinToString(" and ")}")
     }
 }

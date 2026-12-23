@@ -17,6 +17,7 @@ import io.github.bartlomiejkrawczyk.linearsolver.tensor.NamedTensor
 import io.github.bartlomiejkrawczyk.linearsolver.tensor.buildTensor
 import io.github.bartlomiejkrawczyk.linearsolver.utils.OptimizerStringUtils.formatDouble
 import kotlin.time.Duration
+import kotlin.time.TimeSource
 
 public fun <T> cartesianProduct(lists: List<List<T>>): Sequence<List<T>> {
     return lists.fold(sequenceOf(emptyList())) { acc, list ->
@@ -997,7 +998,11 @@ public open class SolverConfigurationBuilder : ConstraintScope() {
         return translation.config
     }
 
-    private fun translate(): LinearTranslation = LinearTranslation(
+    private fun translate(
+        constraints: List<Constraint> = this.constraints,
+        objective: Objective? = this.objective,
+        timeLimit: Duration? = this.timeLimit,
+    ): LinearTranslation = LinearTranslation(
         type = solver ?: throw IllegalStateException("Choose solver"),
         variables = variables.values.toList(),
         constraints = constraints.toList(),
@@ -1059,5 +1064,52 @@ public open class SolverConfigurationBuilder : ConstraintScope() {
             config = translation.config,
             builder = this,
         )
+    }
+
+    /**
+     * Finds constraints that cannot hold together, to explain why there is no solution.
+     *
+     * Without any one of them, the others could be satisfied, unless [timeLimit] ends the search early. There can be
+     * other conflicts as well. The result is empty if the model has a solution. Variable ranges are not listed, but
+     * can be part of the conflict.
+     *
+     * The model is solved several times, without its objective. Results of the last [solve] stay readable.
+     *
+     * Example:
+     * ```kotlin
+     * if (!solve().hasSolution) explainInfeasibility().forEach { println(it) }
+     * // budget: 3 trucks <= 10
+     * // demand: trucks >= 4
+     * ```
+     *
+     * @throws IllegalStateException if the variable ranges conflict without any constraint, or if [timeLimit] ends the
+     * search before a conflict is found.
+     */
+    public fun explainInfeasibility(): List<Constraint> {
+        val started = TimeSource.Monotonic.markNow()
+        val all = constraints.toList()
+
+        fun statusOf(part: List<Constraint>): MPSolver.ResultStatus {
+            val left = timeLimit?.let { it - started.elapsedNow() }
+            if (left != null && !left.isPositive()) return MPSolver.ResultStatus.NOT_SOLVED
+            // Without an objective, no part can be unbounded, which some solvers report as infeasible.
+            return translate(part, objective = null, timeLimit = left).solve(relativeGap = null, tolerance)
+        }
+
+        val status = statusOf(all)
+        if (status.hasSolution) return emptyList()
+        check(status == MPSolver.ResultStatus.INFEASIBLE) { "The search ended before a conflict was found: $status" }
+        check(statusOf(emptyList()) != MPSolver.ResultStatus.INFEASIBLE) {
+            "The variable ranges conflict without any constraint"
+        }
+
+        var smallest = all
+        val conflict = findConflict(all) { part ->
+            val infeasible = statusOf(part) == MPSolver.ResultStatus.INFEASIBLE
+            if (infeasible && part.size < smallest.size) smallest = part
+            infeasible
+        }
+        // After the time limit, a part found earlier can be smaller than the final one.
+        return if (conflict.size <= smallest.size) conflict else smallest
     }
 }

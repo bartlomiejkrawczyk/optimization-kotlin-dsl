@@ -116,9 +116,9 @@ fun search(background: List<T>, changed: Boolean, candidates: List<T>): List<T> 
 
 Subsets are translated without an objective, so an unbounded one cannot be mistaken for infeasible. When the time limit is reached, stop and return the smallest subset proven infeasible so far.
 
-- [ ] Tests for `findConflict`, without a solver: random conflicts of 1 to 5 among 100 items are found exactly, with fewer than 100 calls for a conflict of 2
-- [ ] Tests on SCIP, GLOP, CBC, SAT and CLP: `x le 1` and `x ge 2` among 50 harmless constraints; feasible model gives an empty list; conflicting variable ranges throw; earlier results stay readable; quadratic and conditional constraints on SCIP; definitions are not listed; a very short time limit throws
-- [ ] Implement
+- [x] Tests for `findConflict`, without a solver: random conflicts of 1 to 5 among 100 items are found exactly, with fewer than 100 calls for a conflict of 2
+- [x] Tests on SCIP, GLOP, CBC, SAT and CLP: `x le 1` and `x ge 2` among 50 harmless constraints; feasible model gives an empty list; conflicting variable ranges throw; earlier results stay readable; quadratic and conditional constraints on SCIP; definitions are not listed; a very short time limit throws
+- [x] Implement
 
 ## Phase 5: soft constraints and ranked goals
 

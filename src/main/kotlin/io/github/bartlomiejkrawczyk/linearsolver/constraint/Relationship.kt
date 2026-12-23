@@ -25,4 +25,7 @@ public enum class Relationship {
 
     /** Greater than or equal (>=). */
     GREATER_EQUALS,
+
+    /** Between two bounds, both allowed. */
+    WITHIN,
 }

@@ -16,7 +16,36 @@ import io.github.bartlomiejkrawczyk.linearsolver.model.OptimizerExtensions
 public abstract class ConstraintScope internal constructor() : OptimizerExtensions {
 
     /** Creates a constraint, and registers it if this scope does so. */
-    internal abstract fun add(left: Polynomial, relationship: Relationship, right: Polynomial): Constraint
+    internal abstract fun add(
+        left: Polynomial,
+        relationship: Relationship,
+        right: Polynomial,
+        upperBound: Double? = null,
+    ): Constraint
+
+    /**
+     * Requires the value to lie in [range], including both ends.
+     *
+     * Example:
+     * ```kotlin
+     * x + y within 1..5 // -> 1 <= x + y <= 5
+     * ```
+     */
+    public infix fun Polynomial.within(range: IntRange): Constraint =
+        within(range.first.toDouble()..range.last.toDouble())
+
+    /**
+     * Requires the value to lie in [range], including both ends.
+     *
+     * Example:
+     * ```kotlin
+     * x within 0.5..2.5 // -> 0.5 <= x <= 2.5
+     * ```
+     */
+    public infix fun Polynomial.within(range: ClosedRange<Double>): Constraint {
+        require(!range.isEmpty()) { "Range $range is empty" }
+        return add(this, Relationship.WITHIN, LinearExpression(constant = range.start), range.endInclusive)
+    }
 
     /**
      * Defines a "less than or equal to" constraint between two expressions.

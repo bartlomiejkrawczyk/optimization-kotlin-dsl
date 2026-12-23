@@ -120,6 +120,29 @@ public open class SolverConfigurationBuilder : ConstraintScope() {
     /** List of all constraints in the model. */
     public var constraints: MutableList<Constraint> = mutableListOf()
 
+    private val hints = mutableMapOf<VariableName, Double>()
+
+    /**
+     * Suggests a starting value, which can speed up large integer models. The last hint for a variable wins.
+     *
+     * Hints do not change which solutions are allowed, and can be given for only some variables.
+     * SCIP and SAT start from a hinted solution. Other solvers may ignore hints.
+     *
+     * Example:
+     * ```kotlin
+     * trucks hint 12
+     * ```
+     */
+    public infix fun Variable.hint(value: Number) {
+        require(value.toDouble().isFinite()) { "Hint for $name must be a finite number, but was $value" }
+        hints[name] = value.toDouble()
+    }
+
+    /** Suggests a starting value, which can speed up large integer models. The last hint for a variable wins. */
+    public infix fun BooleanVariable.hint(value: Boolean) {
+        hint(if (value) 1 else 0)
+    }
+
     /**
      * Sets the solver type.
      *
@@ -142,6 +165,7 @@ public open class SolverConfigurationBuilder : ConstraintScope() {
         objective = null
         variables = mutableMapOf()
         constraints = mutableListOf()
+        hints.clear()
     }
 
     // -------------------------------------------------------------------------
@@ -697,10 +721,18 @@ public open class SolverConfigurationBuilder : ConstraintScope() {
         left: Polynomial,
         right: Polynomial,
         relationship: Relationship,
-    ): Constraint = add(left, relationship, right)
+    ): Constraint {
+        require(relationship != Relationship.WITHIN) { "Use 'within' to create a constraint with two bounds" }
+        return add(left, relationship, right)
+    }
 
-    override fun add(left: Polynomial, relationship: Relationship, right: Polynomial): Constraint {
-        val constraint = Constraint(left = left, right = right, relationship = relationship)
+    override fun add(
+        left: Polynomial,
+        relationship: Relationship,
+        right: Polynomial,
+        upperBound: Double?,
+    ): Constraint {
+        val constraint = Constraint(left = left, right = right, relationship = relationship, upperBound = upperBound)
         constraints += constraint
         return constraint
     }
@@ -930,6 +962,7 @@ public open class SolverConfigurationBuilder : ConstraintScope() {
         variables = variables.values.toList(),
         constraints = constraints.toList(),
         objective = objective,
+        hints = hints,
         timeLimit = timeLimit,
         numThreads = numThreads,
     )

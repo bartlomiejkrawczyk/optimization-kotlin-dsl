@@ -2,8 +2,8 @@ package io.github.bartlomiejkrawczyk.linearsolver.constraint
 
 import io.github.bartlomiejkrawczyk.linearsolver.OptimizerDslMarker
 import io.github.bartlomiejkrawczyk.linearsolver.expression.BooleanVariable
-import io.github.bartlomiejkrawczyk.linearsolver.expression.Expression
 import io.github.bartlomiejkrawczyk.linearsolver.expression.LinearExpression
+import io.github.bartlomiejkrawczyk.linearsolver.expression.Polynomial
 import io.github.bartlomiejkrawczyk.linearsolver.model.OptimizerExtensions
 
 /**
@@ -52,7 +52,7 @@ public open class ConstraintBuilder(
         return result
     }
 
-    private fun create(left: Expression, relationship: Relationship, right: Expression): Constraint =
+    private fun create(left: Polynomial, relationship: Relationship, right: Polynomial): Constraint =
         Constraint(name = name, left = left, right = right, relationship = relationship)
             .also { created += it }
 
@@ -68,7 +68,7 @@ public open class ConstraintBuilder(
      * // -> totalCost <= budget
      * ```
      */
-    public infix fun Expression.le(value: Number): Constraint {
+    public infix fun Polynomial.le(value: Number): Constraint {
         return create(this@le, Relationship.LESS_EQUALS, LinearExpression(constant = value.toDouble()))
     }
 
@@ -84,7 +84,7 @@ public open class ConstraintBuilder(
      * // -> totalCost <= budget
      * ```
      */
-    public infix fun Expression.le(other: Expression): Constraint {
+    public infix fun Polynomial.le(other: Polynomial): Constraint {
         return create(this@le, Relationship.LESS_EQUALS, other)
     }
 
@@ -100,7 +100,7 @@ public open class ConstraintBuilder(
      * // -> totalCost <= budget
      * ```
      */
-    public infix fun Number.le(other: Expression): Constraint {
+    public infix fun Number.le(other: Polynomial): Constraint {
         return create(LinearExpression(constant = this@le.toDouble()), Relationship.LESS_EQUALS, other)
     }
 
@@ -116,7 +116,7 @@ public open class ConstraintBuilder(
      * // -> demand = supply
      * ```
      */
-    public infix fun Expression.eq(value: Number): Constraint {
+    public infix fun Polynomial.eq(value: Number): Constraint {
         return create(this@eq, Relationship.EQUALS, LinearExpression(constant = value.toDouble()))
     }
 
@@ -132,7 +132,7 @@ public open class ConstraintBuilder(
      * // -> demand = supply
      * ```
      */
-    public infix fun Expression.eq(other: Expression): Constraint {
+    public infix fun Polynomial.eq(other: Polynomial): Constraint {
         return create(this@eq, Relationship.EQUALS, other)
     }
 
@@ -148,7 +148,7 @@ public open class ConstraintBuilder(
      * // -> demand = supply
      * ```
      */
-    public infix fun Number.eq(other: Expression): Constraint {
+    public infix fun Number.eq(other: Polynomial): Constraint {
         return create(LinearExpression(constant = this@eq.toDouble()), Relationship.EQUALS, other)
     }
 
@@ -164,7 +164,7 @@ public open class ConstraintBuilder(
      * // -> revenue >= cost + 1000
      * ```
      */
-    public infix fun Expression.ge(value: Number): Constraint {
+    public infix fun Polynomial.ge(value: Number): Constraint {
         return create(this@ge, Relationship.GREATER_EQUALS, LinearExpression(constant = value.toDouble()))
     }
 
@@ -180,7 +180,7 @@ public open class ConstraintBuilder(
      * // -> revenue >= cost + 1000
      * ```
      */
-    public infix fun Expression.ge(other: Expression): Constraint {
+    public infix fun Polynomial.ge(other: Polynomial): Constraint {
         return create(this@ge, Relationship.GREATER_EQUALS, other)
     }
 
@@ -196,7 +196,7 @@ public open class ConstraintBuilder(
      * // -> revenue >= cost + 1000
      * ```
      */
-    public infix fun Number.ge(other: Expression): Constraint {
+    public infix fun Number.ge(other: Polynomial): Constraint {
         return create(LinearExpression(constant = this@ge.toDouble()), Relationship.GREATER_EQUALS, other)
     }
 

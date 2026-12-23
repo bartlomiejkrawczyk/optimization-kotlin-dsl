@@ -52,14 +52,14 @@ public interface Variable : Expression {
     public var variable: MPVariable?
 
     /**
-     * Returns the value of the variable in the current solution.
+     * Returns the value of the variable in the current solution. Throws if there is none.
      *
      * If the variable is integer, then the value will always be an integer (the
      * underlying solver handles floating-point values only, but this function
      * automatically rounds it to the nearest integer; see: man 3 round).
      */
     public val solutionValue: Double
-        get() = (variable ?: throw IllegalStateException("Variable $name has not been assigned an MPVariable yet"))
+        get() = (variable ?: throw IllegalStateException("Variable $name has no value: the model is unsolved or has no solution"))
             .solutionValue()
 
     /**

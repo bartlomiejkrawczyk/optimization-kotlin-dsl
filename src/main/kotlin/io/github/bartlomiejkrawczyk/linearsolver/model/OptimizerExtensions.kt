@@ -3,6 +3,8 @@ package io.github.bartlomiejkrawczyk.linearsolver.model
 import io.github.bartlomiejkrawczyk.linearsolver.expression.Expression
 import io.github.bartlomiejkrawczyk.linearsolver.expression.LinearExpression
 import io.github.bartlomiejkrawczyk.linearsolver.expression.Parameter
+import io.github.bartlomiejkrawczyk.linearsolver.expression.Polynomial
+import io.github.bartlomiejkrawczyk.linearsolver.expression.QuadraticExpression
 import io.github.bartlomiejkrawczyk.linearsolver.expression.Variable
 import io.github.bartlomiejkrawczyk.linearsolver.expression.VariableName
 
@@ -235,6 +237,28 @@ public interface OptimizerExtensions {
     public fun <T : Expression> Iterable<T>.sum(): Expression {
         return reduceOrNull<Expression, Expression> { a, b -> a + b } ?: LinearExpression()
     }
+
+    /** Sums quadratic expressions, which can be mixed with linear ones. The sum of nothing is 0. */
+    @JvmName("sumPolynomialArray")
+    public fun sum(vararg expressions: Polynomial): QuadraticExpression = expressions.asIterable().sum()
+
+    /** Sums quadratic expressions, which can be mixed with linear ones. The sum of nothing is 0. */
+    @JvmName("sumPolynomialIterable")
+    public fun sum(expressions: Iterable<Polynomial>): QuadraticExpression = expressions.sum()
+
+    /** Sums quadratic expressions, which can be mixed with linear ones. The sum of nothing is 0. */
+    @JvmName("sumPolynomials")
+    public fun Iterable<Polynomial>.sum(): QuadraticExpression =
+        fold(QuadraticExpression()) { total, expression -> total + expression }
+
+    /** Scales a quadratic expression. */
+    public operator fun Number.times(expression: QuadraticExpression): QuadraticExpression = expression * this
+
+    /** Adds a quadratic expression to a number. */
+    public operator fun Number.plus(expression: QuadraticExpression): QuadraticExpression = expression + this
+
+    /** Subtracts a quadratic expression from a number. */
+    public operator fun Number.minus(expression: QuadraticExpression): QuadraticExpression = -expression + this
 
     /**
      * Computes the average of given [Expression]s.

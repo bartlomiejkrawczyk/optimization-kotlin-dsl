@@ -2,10 +2,10 @@ package io.github.bartlomiejkrawczyk.linearsolver.constraint
 
 import com.google.ortools.linearsolver.MPConstraint
 import com.google.ortools.linearsolver.MPSolver
-import io.github.bartlomiejkrawczyk.linearsolver.expression.Expression
+import io.github.bartlomiejkrawczyk.linearsolver.expression.Polynomial
 
 /**
- * Represents a linear constraint in the optimization model.
+ * Represents a linear or quadratic constraint in the optimization model.
  *
  * Example:
  * ```kotlin
@@ -25,24 +25,32 @@ import io.github.bartlomiejkrawczyk.linearsolver.expression.Expression
  */
 public data class Constraint(
     val name: String? = null,
-    val left: Expression,
-    val right: Expression,
+    val left: Polynomial,
+    val right: Polynomial,
     val relationship: Relationship,
     var constraint: MPConstraint? = null,
 ) {
+    /** Integer solvers have no dual values, but OR-Tools would return a meaningless number. */
+    internal var hasDualValues: Boolean = true
+
+    private fun continuousConstraint(): MPConstraint {
+        check(hasDualValues) { "Dual values are only available for linear constraints on a continuous solver, such as GLOP" }
+        return constraint ?: throw IllegalStateException("The model is unsolved or has no solution")
+    }
+
     /**
      * Advanced usage: returns the dual value of the constraint in the current
-     * solution (only available for continuous problems).
+     * solution. Throws without a solution or on integer solvers.
      */
     public val dualValue: Double
         get() =
-            (constraint ?: throw IllegalStateException("Constraint not yet added to solver"))
+            continuousConstraint()
                 .dualValue()
 
     /**
      * Advanced usage: returns the basis status of the constraint.
      *
-     * It is only available for continuous problems).
+     * Throws without a solution or on integer solvers.
      *
      * Note that if a constraint `linear_expression in [lb, ub]` is transformed
      * into `linear_expression + slack = 0` with slack in `[-ub, -lb]`, then this
@@ -53,7 +61,7 @@ public data class Constraint(
      */
     public val basisStatus: MPSolver.BasisStatus
         get() =
-            (constraint ?: throw IllegalStateException("Constraint not yet added to solver"))
+            continuousConstraint()
                 .basisStatus()
 
     override fun toString(): String {

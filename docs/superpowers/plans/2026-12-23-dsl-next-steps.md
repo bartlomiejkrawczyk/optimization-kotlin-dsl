@@ -73,9 +73,9 @@ Produces: `Solution.value(expression: Polynomial): Double`, `Solution.get(name: 
 
 Produces: `infix fun Polynomial.within(range: IntRange): Constraint` and `within(range: ClosedRange<Double>)` in `ConstraintScope`; `Relationship.WITHIN`; `Constraint.upperBound: Double? = null` as last constructor parameter, with `right` as lower bound; `infix fun Variable.hint(value: Number)` and `infix fun BooleanVariable.hint(value: Boolean)` in the builder.
 
-- [ ] Tests for ranges: minimum and maximum of `x + y within 1..5` are 1 and 5; `0.5..2.5`; quadratic `x * x within 4..9` gives 2 and 3 for `x >= 0`; `5..1` and NaN bounds throw; prints as `1 <= x + y <= 5`
-- [ ] Tests for hints: on the hard model of `SolverConfigurationBuilderTest`, solve for 1 s, hint the result, solve again with a 60 ms limit: SCIP and SAT are at least as good as the hint; hinting only some variables works; a hint for an undeclared variable throws; also with a quadratic model
-- [ ] Implement with `MPSolver.setHint`, which `exportModelToProto` carries over
+- [x] Tests for ranges: minimum and maximum of `x + y within 1..5` are 1 and 5; `0.5..2.5`; quadratic `x * x within 4..9` gives 2 and 3 for `x >= 0`; `5..1` and NaN bounds throw; prints as `1 <= x + y <= 5`
+- [x] Tests for hints: on the hard model of `SolverConfigurationBuilderTest`, solve for 1 s, hint the result, solve again with a 60 ms limit: SCIP and SAT are at least as good as the hint; hinting only some variables works; a hint for an undeclared variable throws; also with a quadratic model
+- [x] Implement with `MPSolver.setHint`, which `exportModelToProto` carries over
 
 ## Phase 3: conditions and exact values
 

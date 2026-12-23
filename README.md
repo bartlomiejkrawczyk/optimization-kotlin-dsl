@@ -122,7 +122,11 @@ val (status, config) = optimize {
 Each constraint block holds exactly one constraint. A block that creates more throws an error, because only the last one
 would be registered.
 
-### Search limits
+### Ranges
+
+`x + y within 1..5` and `x within 0.5..2.5` limit a value from both sides in one constraint.
+
+### Search limits and hints
 
 Large integer problems can take very long to solve to proven optimality. Both limits also exist in the CP-SAT DSL.
 
@@ -133,6 +137,13 @@ val solution = solve {
 
     // variables, constraints and objective
 }
+```
+
+A known good solution can speed up large integer problems. SCIP and SAT start from it; other solvers may ignore it.
+
+```kotlin
+trucks hint 12
+warehouseOpen hint true
 ```
 
 ### Quadratic models

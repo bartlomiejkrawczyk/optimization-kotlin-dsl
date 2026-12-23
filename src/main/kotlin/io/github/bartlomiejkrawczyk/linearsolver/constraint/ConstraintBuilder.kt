@@ -49,7 +49,12 @@ public open class ConstraintBuilder(
         return result
     }
 
-    override fun add(left: Polynomial, relationship: Relationship, right: Polynomial): Constraint =
-        Constraint(name = name, left = left, right = right, relationship = relationship)
+    override fun add(
+        left: Polynomial,
+        relationship: Relationship,
+        right: Polynomial,
+        upperBound: Double?,
+    ): Constraint =
+        Constraint(name = name, left = left, right = right, relationship = relationship, upperBound = upperBound)
             .also { created += it }
 }

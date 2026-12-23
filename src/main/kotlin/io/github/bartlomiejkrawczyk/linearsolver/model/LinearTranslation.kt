@@ -38,6 +38,7 @@ internal class LinearTranslation(
     variables: List<Variable>,
     constraints: List<Constraint>,
     objective: Objective?,
+    hints: Map<VariableName, Double>,
     private val timeLimit: Duration?,
     private val numThreads: Int?,
 ) {
@@ -71,6 +72,9 @@ internal class LinearTranslation(
             solver.makeConstraint(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY)
         }
         objective?.let { create(it) }
+        if (hints.isNotEmpty()) {
+            solver.setHint(hints.keys.map { declared(it) }.toTypedArray(), hints.values.toDoubleArray())
+        }
 
         check(quadratic.isEmpty || type == SolverType.SCIP || type == SolverType.SCIP_MIXED_INTEGER_PROGRAMMING) {
             "Only SCIP can solve quadratic models, but the solver is $type"
@@ -98,9 +102,13 @@ internal class LinearTranslation(
 
     private fun create(constraint: Constraint): MPConstraint? {
         val expression = combine(constraint.left, constraint.right, sign = -1.0).withoutZeros()
-        val limit = -expression.constant
+        val limit = constraint.right.constant - constraint.left.constant
         val lowerBound = if (constraint.relationship == Relationship.LESS_EQUALS) Double.NEGATIVE_INFINITY else limit
-        val upperBound = if (constraint.relationship == Relationship.GREATER_EQUALS) Double.POSITIVE_INFINITY else limit
+        val upperBound = when (constraint.relationship) {
+            Relationship.GREATER_EQUALS -> Double.POSITIVE_INFINITY
+            Relationship.WITHIN -> (constraint.upperBound ?: Double.POSITIVE_INFINITY) - constraint.left.constant
+            else -> limit
+        }
 
         if (expression.quadraticCoefficients.isNotEmpty()) {
             quadratic.addConstraint(constraint.name, expression, lowerBound, upperBound)

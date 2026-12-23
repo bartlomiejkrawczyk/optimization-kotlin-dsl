@@ -3,6 +3,8 @@ package io.github.bartlomiejkrawczyk.linearsolver.model
 import com.google.ortools.linearsolver.MPSolver.ResultStatus
 import io.github.bartlomiejkrawczyk.linearsolver.constraint.Relationship
 import io.github.bartlomiejkrawczyk.linearsolver.expression.Variable
+import io.github.bartlomiejkrawczyk.linearsolver.expression.VariableName
+import io.github.bartlomiejkrawczyk.linearsolver.expression.NumericVariable
 import io.github.bartlomiejkrawczyk.linearsolver.objective.Goal
 import io.github.bartlomiejkrawczyk.linearsolver.optimize
 import io.github.bartlomiejkrawczyk.linearsolver.solve
@@ -327,6 +329,61 @@ class SolverConfigurationBuilderTest {
             max(x)
             timeLimit = Duration.INFINITE
             assertEquals(ResultStatus.OPTIMAL, solve().status)
+        }
+    }
+
+    @Test
+    fun `search should start from the hinted solution`() {
+        for (type in listOf(SolverType.SCIP, SolverType.SAT)) {
+            optimize {
+                solver(type)
+                hardModel()
+                timeLimit = 1.seconds
+                val good = solve()
+                for (variable in variables.values) variable hint good[variable.name.value]
+                timeLimit = 300.milliseconds
+                val hinted = solve()
+                assertTrue(hinted.objectiveValue >= good.objectiveValue - delta, "$type")
+            }
+        }
+    }
+
+    @Test
+    fun `hints should not change the result`() {
+        for (type in solvers) {
+            optimize {
+                solver(type)
+                val x = numVar("x", lowerBound = 0, upperBound = 9)
+                val y = numVar("y", lowerBound = 0, upperBound = 9)
+                val open = boolVar("open")
+                x + y + open le 5
+                max(2 * x + y + open)
+                // Neither complete nor allowed by the constraint.
+                x hint 1
+                x hint 8.5
+                open hint true
+                assertEquals(10.0, solve().objectiveValue, delta, "$type")
+            }
+        }
+        optimize {
+            val x = numVar("x", lowerBound = 0, upperBound = 9)
+            numVar("other", upperBound = 1)
+            max(x * x)
+            x hint 3
+            assertEquals(81.0, solve().objectiveValue, 1e-3)
+        }
+    }
+
+    @Test
+    fun `invalid hints should be rejected`() {
+        optimize {
+            val x = numVar("x", upperBound = 1)
+            assertThrows<IllegalArgumentException> { x hint Double.NaN }
+            NumericVariable(VariableName("unknown")) hint 1
+            assertTrue("unknown" in assertThrows<IllegalStateException> { solve() }.message!!)
+            clear()
+            max(numVar("x", upperBound = 1))
+            assertEquals(1.0, solve().objectiveValue, delta)
         }
     }
 

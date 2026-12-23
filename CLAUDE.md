@@ -31,7 +31,7 @@ Credentials (`GITHUB_ACTOR`, `GITHUB_TOKEN`, and for publishing `GPG_*` and `OSS
 
 The DSL first collects a plain Kotlin model, then translates it to OR-Tools in one step:
 
-1. **Entry points** (`OptimizerDSL.kt`): `solve { }` runs the block, then builds, solves and returns a `Solution`. `optimize { }` only runs the block and returns its value, so the caller must call `solve()` inside it. This allows reading `solutionValue`s or solving repeatedly within the block. The build/solve/verify sequence is duplicated in the top-level `solve` and `SolverConfigurationBuilder.solve()`.
+1. **Entry points** (`OptimizerDSL.kt`): `solve { }` runs the block, then builds, solves and returns a `Solution`. `optimize { }` only runs the block and returns its value, so the caller must call `solve()` inside it. This allows reading `solutionValue`s or solving repeatedly within the block.
 2. **Collection** (`model/SolverConfigurationBuilder.kt`): the DSL receiver, holding mutable `variables`, `constraints` and a single `objective` (the last one set wins).
 3. **Translation** (`SolverConfigurationBuilder.build()`): the only place that loads the native libraries and creates `MPSolver` objects. It writes the native handles back into the model (`Variable.variable`, `Constraint.constraint`, `Objective.objective`); `solutionValue`, `dualValue` and similar throw until then. A new variable type must be handled in its `when`.
 
@@ -46,6 +46,6 @@ Keep both versions in sync when adding a helper. `Expression.to(Goal)` is likewi
 
 **Tensors** (`tensor/NamedTensor.kt`): nested maps indexed by named keys, used both for data (with `defaultValueProvider` for missing cells) and for variables created by `vector*Var` / `tensor*Var`. `subTensor` slices, using the `wildcard` key to keep a dimension.
 
-## Known pitfall
+## Native code hazards
 
-`build()` copies only the objective's coefficients to the solver, not its constant term, so `min(x + 5)` reports an objective value without the 5.
+OR-Tools does not guard against misuse: `verifySolution` without a solution segfaults the JVM, and null variables are silently ignored. Validate on the Kotlin side before calling into it.

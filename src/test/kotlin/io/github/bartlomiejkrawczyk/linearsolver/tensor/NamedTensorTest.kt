@@ -2,6 +2,7 @@ package io.github.bartlomiejkrawczyk.linearsolver.tensor
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 
 class NamedTensorTest {
 
@@ -86,5 +87,31 @@ class NamedTensorTest {
         val tensor = buildTensor()
         val value = tensor["i2", "j1"]
         assertEquals(3, value)
+    }
+
+    @Test
+    fun `get should reject wrong number of keys and unknown keys`() {
+        val tensor = buildTensor()
+        assertThrows<IllegalArgumentException> { tensor["i1"] }
+        assertThrows<IllegalArgumentException> { tensor["i1", "unknown"] }
+    }
+
+    @Test
+    fun `missing values should come from the default provider`() {
+        val tensor = NamedTensor(
+            keys = listOf(listOf("a", "b"), listOf("c", "d")),
+            values = mapOf("a" to mapOf("c" to "stored")),
+            defaultValueProvider = { it.joinToString("-") },
+        )
+        assertEquals("stored", tensor["a", "c"])
+        assertEquals("a-d", tensor["a", "d"])
+        assertEquals("b-c", tensor["b", "c"])
+    }
+
+    @Test
+    fun `subTensor should reject unknown keys and full selections`() {
+        val tensor = buildTensor()
+        assertThrows<IllegalArgumentException> { tensor.subTensor("unknown") }
+        assertThrows<IllegalStateException> { tensor.subTensor("i1", "j1") }
     }
 }

@@ -253,7 +253,7 @@ public interface Variable : Expression {
      */
     public operator fun minus(parameter: Parameter): Expression {
         if (parameter.name == name) {
-            return Parameter(coefficient = 1.0 + parameter.coefficient, name = name)
+            return Parameter(coefficient = 1.0 - parameter.coefficient, name = name)
         }
         return LinearExpression(
             coefficients = mapOf(

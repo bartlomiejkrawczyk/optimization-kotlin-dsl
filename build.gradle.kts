@@ -1,32 +1,35 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 import java.time.Duration
 
 plugins {
-    kotlin("jvm") version "2.4.10"
+    kotlin("jvm") version "2.5.0"
 
     id("signing")
     id("maven-publish")
     id("com.coditory.manifest") version "1.1.0"
     id("io.github.gradle-nexus.publish-plugin") version "2.0.0"
-    id("org.jetbrains.kotlinx.binary-compatibility-validator") version "0.18.1"
+    id("org.jetbrains.kotlinx.binary-compatibility-validator") version "0.18.2"
 }
 
 group = "io.github.bartlomiejkrawczyk"
 description = "A concise Kotlin DSL wrapper for Google's OR-Tools Linear and Mixed Integer Programming Solver."
 
 kotlin {
-    jvmToolchain(17)
+    jvmToolchain(25)
     compilerOptions {
-        freeCompilerArgs.addAll("-Xjsr305=strict")
-        apiVersion.set(KotlinVersion.KOTLIN_2_1)
-        languageVersion.set(KotlinVersion.KOTLIN_2_1)
+        // Built with a newer JDK, but consumers only need Java 17.
+        jvmTarget.set(JvmTarget.JVM_17)
+        freeCompilerArgs.addAll("-Xjsr305=strict", "-Xjdk-release=17")
+        apiVersion.set(KotlinVersion.KOTLIN_2_3)
+        languageVersion.set(KotlinVersion.KOTLIN_2_3)
     }
     explicitApi()
 }
 
 java {
     toolchain {
-        languageVersion = JavaLanguageVersion.of(17)
+        languageVersion = JavaLanguageVersion.of(25)
     }
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
@@ -52,6 +55,8 @@ tasks.withType<Test> {
         showStandardStreams = true
     }
     useJUnitPlatform()
+    // OR-Tools loads native libraries; newer JDKs warn unless this is granted.
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
 }
 
 configurations {

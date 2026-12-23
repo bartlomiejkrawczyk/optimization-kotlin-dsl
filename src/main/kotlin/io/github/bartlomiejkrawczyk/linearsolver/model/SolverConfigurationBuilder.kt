@@ -15,6 +15,7 @@ import io.github.bartlomiejkrawczyk.linearsolver.objective.ObjectiveBuilder
 import io.github.bartlomiejkrawczyk.linearsolver.objective.Solution
 import io.github.bartlomiejkrawczyk.linearsolver.solver.SolverType
 import io.github.bartlomiejkrawczyk.linearsolver.tensor.NamedTensor
+import io.github.bartlomiejkrawczyk.linearsolver.tensor.buildTensor
 import io.github.bartlomiejkrawczyk.linearsolver.utils.OptimizerStringUtils.formatDouble
 
 public fun <T> cartesianProduct(lists: List<List<T>>): Sequence<List<T>> {
@@ -391,32 +392,12 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
     /**
      * Generic tensor builder for arbitrary variable types.
      */
-    @Suppress("UNCHECKED_CAST")
     public fun <T, V : Variable> tensorVar(
         tensorKeys: List<List<T>>,
         namePrefix: String? = null,
         variableProvider: (String) -> V,
     ): NamedTensor<T, V> {
-        val tensorVariables = mutableMapOf<T, Any>()
-
-        for (tuple in cartesianProduct(tensorKeys)) {
-            val variableName = (namePrefix ?: "x") + "_" + tuple.joinToString("_")
-
-            var map: MutableMap<T, Any> = tensorVariables
-
-            for (key in tuple.slice(0 until tuple.lastIndex)) {
-                map = map.computeIfAbsent(key) { mutableMapOf<T, Any>() } as MutableMap<T, Any>
-            }
-
-            val variable = variableProvider(variableName)
-
-            map[tuple.last()] = variable
-        }
-
-        return NamedTensor(
-            keys = tensorKeys,
-            values = tensorVariables,
-        )
+        return buildTensor(tensorKeys, namePrefix, variableProvider)
     }
 
     // -------------------------------------------------------------------------
@@ -1339,6 +1320,10 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
             solverVariables += variable.name to solverVariable
         }
 
+        // OR-Tools silently ignores terms with a null variable, which would change the model.
+        fun declaredVariable(name: VariableName): MPVariable =
+            solverVariables[name] ?: throw IllegalStateException("Variable $name is used but was never declared")
+
         val solverConstraints = mutableListOf<MPConstraint>()
 
         for (constraint in constraints) {
@@ -1369,7 +1354,7 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
 
             expression.coefficients
                 .filterValues { it != 0.0 }
-                .mapKeys { (name, _) -> solverVariables[name] }
+                .mapKeys { (name, _) -> declaredVariable(name) }
                 .forEach { (variable, coefficient) -> solverConstraint.setCoefficient(variable, coefficient) }
 
             solverConstraints += solverConstraint
@@ -1387,8 +1372,9 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
 
         objective?.expression
             ?.coefficients
-            ?.mapKeys { (name, _) -> solverVariables[name] }
+            ?.mapKeys { (name, _) -> declaredVariable(name) }
             ?.forEach { (variable, coefficient) -> solverObjective.setCoefficient(variable, coefficient) }
+        objective?.expression?.constant?.let { solverObjective.setOffset(it) }
 
         return SolverConfiguration(
             solver = solverInstance,
@@ -1421,7 +1407,10 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
         this.status = status
         // Verify that the solution satisfies all constraints (when using solvers
         // others than GLOP_LINEAR_PROGRAMMING, this is highly recommended!).
-        config.solver.verifySolution(/* tolerance= */ tolerance, /* log_errors= */ true)
+        // Without a solution there is nothing to verify, and the native call would crash the JVM.
+        if (status == MPSolver.ResultStatus.OPTIMAL || status == MPSolver.ResultStatus.FEASIBLE) {
+            config.solver.verifySolution(/* tolerance= */ tolerance, /* log_errors= */ true)
+        }
         return Solution(
             status = status,
             config = config,

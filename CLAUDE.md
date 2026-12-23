@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-Published Kotlin library (`io.github.bartlomiejkrawczyk:optimization-kotlin-dsl`) wrapping the Google OR-Tools `MPSolver` in a DSL for LP, IP and MIP problems. JDK 17 toolchain; Kotlin API and language version are pinned to 2.1, below the compiler plugin version, so newer language features are unavailable.
+Published Kotlin library (`io.github.bartlomiejkrawczyk:optimization-kotlin-dsl`) wrapping the Google OR-Tools `MPSolver` in a DSL for LP, IP and MIP problems. Built with a JDK 25 toolchain, but the published bytecode and JDK API are limited to Java 17 for consumers. Kotlin API and language version are pinned to 2.3, below the compiler plugin version, so newer language features are unavailable.
 
 ## Commands
 

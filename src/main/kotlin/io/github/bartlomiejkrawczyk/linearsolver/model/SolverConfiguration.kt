@@ -30,4 +30,7 @@ public open class SolverConfiguration(
 ) : OrToolsConfiguration {
     /** Whether the model has parts that [solver] does not know about. */
     internal var needsScip: Boolean = false
+
+    /** Whether [objective] has a meaning, which penalties of soft constraints are enough for. */
+    internal var hasObjective: Boolean = true
 }

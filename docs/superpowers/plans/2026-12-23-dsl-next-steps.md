@@ -126,15 +126,15 @@ Subsets are translated without an objective, so an unbounded one cannot be mista
 
 Produces: `fun softly(penalty: Number, name: String? = null, block: ConstraintBuilder.() -> Constraint): SoftConstraint` and `SoftConstraint(constraint) { val violation: Double }`. One hidden variable `>= 0` per side that can be violated. The penalties are kept apart from `objective` and joined in `translate`, so the order of `softly` and `min` does not matter.
 
-- [ ] Tests: `hours le 40` with 45 needed gives violation 5 and adds 25 to a minimized objective, and subtracts it from a maximized one; `ge`, `eq` in both directions, `within`; satisfied gives 0; `softly` before and after `min`; without an objective; with `onlyIf`; on GLOP; penalty 0, negative or infinite throws
-- [ ] Implement
+- [x] Tests: `hours le 40` with 45 needed gives violation 5 and adds 25 to a minimized objective, and subtracts it from a maximized one; `ge`, `eq` in both directions, `within`; satisfied gives 0; `softly` before and after `min`; without an objective; with `onlyIf`; on GLOP; penalty 0, negative or infinite throws
+- [x] Implement
 
 ### Task 10: Soft constraints in CP-SAT
 
 Produces: `CpModelBuilder.softly(penalty: Number, name: String? = null, block: () -> CpConstraint): CpSoftConstraint { val violation: Long }`. `CpLinearConstraint` and range constraints keep their operands internally, so that `softly` can replace the hard constraint with a relaxed one. The range of the violation comes from `bounds()`.
 
-- [ ] Tests: the cases of Task 9 against brute force; fractional penalty; `ne`, `noOverlap` and blocks with several constraints throw and leave the model unchanged; a relaxed constraint is not listed by `explainInfeasibility()`
-- [ ] Implement
+- [x] Tests: the cases of Task 9 against brute force; fractional penalty; `ne`, `noOverlap` and blocks with several constraints throw and leave the model unchanged; a relaxed constraint is not listed by `explainInfeasibility()`
+- [x] Implement
 
 ### Task 11: Ranked goals in both DSLs
 

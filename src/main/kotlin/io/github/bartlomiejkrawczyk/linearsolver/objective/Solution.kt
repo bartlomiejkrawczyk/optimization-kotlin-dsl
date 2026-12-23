@@ -103,10 +103,14 @@ public data class Solution(
      * // -> LP model as string representation
      * ```
      *
-     * @throws UnsupportedOperationException for quadratic models, whose quadratic part would be missing.
+     * @throws UnsupportedOperationException for models that need SCIP, because the parts only SCIP supports would be missing.
      */
     public fun exportModelAsLpFormat(): String {
-        if (config.isQuadratic) throw UnsupportedOperationException("Quadratic models cannot be exported in LP format")
+        if (config.needsScip) {
+            throw UnsupportedOperationException(
+                "Models with products of variables, onlyIf, maxOf, minOf or abs cannot be exported in LP format"
+            )
+        }
         return config.solver.exportModelAsLpFormat()
     }
 

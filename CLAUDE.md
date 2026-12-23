@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-Published Kotlin library (`io.github.bartlomiejkrawczyk:optimization-kotlin-dsl`) wrapping Google OR-Tools in two DSLs: `MPSolver` for LP, IP and MIP problems, and CP-SAT (package `cp`) for scheduling and placement. Built with a JDK 25 toolchain, but the published bytecode and JDK API are limited to Java 17 for consumers. Kotlin API and language version are pinned to 2.3, below the compiler plugin version, so newer language features are unavailable.
+Published Kotlin library (`io.github.bartlomiejkrawczyk:optimization-kotlin-dsl`) wrapping Google OR-Tools in two DSLs: `MPSolver` for LP, IP, MIP and quadratic problems, and CP-SAT (package `cp`) for scheduling and placement. Built with a JDK 25 toolchain, but the published bytecode and JDK API are limited to Java 17 for consumers. Kotlin API and language version are pinned to 2.3, below the compiler plugin version, so newer language features are unavailable.
 
 ## Commands
 
@@ -33,9 +33,11 @@ The linear DSL first collects a plain Kotlin model, then translates it to OR-Too
 
 1. **Entry points** (`OptimizerDSL.kt`): `solve { }` runs the block, then builds, solves and returns a `Solution`. `optimize { }` only runs the block and returns its value, so the caller must call `solve()` inside it. This allows reading `solutionValue`s or solving repeatedly within the block.
 2. **Collection** (`model/SolverConfigurationBuilder.kt`): the DSL receiver, holding mutable `variables`, `constraints` and a single `objective` (the last one set wins).
-3. **Translation** (`SolverConfigurationBuilder.build()`): the only place that loads the native libraries and creates `MPSolver` objects. It writes the native handles back into the model (`Variable.variable`, `Constraint.constraint`, `Objective.objective`); `solutionValue`, `dualValue` and similar throw until then. A new variable type must be handled in its `when`.
+3. **Translation** (`SolverConfigurationBuilder.build()`): the only place that loads the native libraries and creates `MPSolver` objects. It writes the native handles back into the model (`Variable.variable`, `Constraint.constraint`, `Objective.objective`). `solutionValue`, `dualValue` and similar throw while the handles are missing, so a solve without a solution clears them: OR-Tools would return 0. A new variable type must be handled in its `when`.
 
 **Expressions** (`expression/`): `Expression` is a map of `VariableName` to coefficient plus a constant. `Variable` and `Parameter` (coefficient × variable) override the operators to avoid building a `LinearExpression` where possible, so operator changes usually have to be made in all of them. Operators with a `Number` on the left live in `OptimizerExtensions`, which all DSL builders implement. Variables are identified by name, so names must be unique within a builder.
+
+**Quadratic models**: `Expression * Expression` gives a `QuadraticExpression`. It shares only `Polynomial` with `Expression`, so linear-only code rejects it at compile time instead of dropping its products. Constraints and objectives accept any `Polynomial`. `MPSolver` cannot hold products, so `model/QuadraticModel.kt` keeps them, joins them with the exported linear part in `solve()`, and loads the result back. The public `build()` throws for such models.
 
 **Constraint scopes**: the operators `le`, `eq`, `ge` and the boolean helpers (`and`, `or`, `nOf`, …) exist twice, with different semantics:
 
@@ -62,4 +64,4 @@ Keep both versions in sync when adding a helper. `Expression.to(Goal)` is likewi
 
 ## Native code hazards
 
-OR-Tools does not guard against misuse: `verifySolution` without a solution segfaults the JVM, and null variables are silently ignored. Validate on the Kotlin side before calling into it.
+OR-Tools does not guard against misuse: `verifySolution` without a solution segfaults the JVM, and null variables are silently ignored, HiGHS ignores quadratic objectives, PDLP ignores integrality, and SCIP reports unbounded quadratic objectives as optimal with a value near 1e20. Validate on the Kotlin side before calling into it.

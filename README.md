@@ -15,6 +15,7 @@ It simplifies model creation by providing idiomatic Kotlin syntax while supporti
 - Linear Programming (LP)
 - Integer Programming (IP)
 - Mixed Integer Programming (MIP)
+- Quadratic objectives and constraints, with continuous or integer variables
 - Constraint Programming (CP-SAT) for scheduling, placement and assignment
 
 Inspired by [`io.justdevit:simplex-kotlin-dsl`](https://github.com/temofey1989/simplex-kotlin-dsl), this library extends
@@ -133,6 +134,29 @@ val solution = solve {
     // variables, constraints and objective
 }
 ```
+
+### Quadratic models
+
+Variables and linear expressions can be multiplied with each other. This needs the SCIP solver, which is the default.
+
+```kotlin
+val solution = solve {
+    val width = numVar("width", lowerBound = 0)
+    val height = numVar("height", lowerBound = 0)
+
+    "area" { width * height ge 16 }
+    min(2 * width + 2 * height)
+}
+if (solution.hasSolution) println(solution.objectiveValue) // about 16
+```
+
+Products of more than two variables are not supported, nor are dual values and LP export of quadratic models.
+In the CP-SAT DSL, use `product` instead.
+
+### Models without a solution
+
+Check `solution.hasSolution` before reading values. Without a solution, `objectiveValue`, `solutionValue` and similar
+throw an `IllegalStateException`.
 
 ### Scheduling (CP-SAT)
 

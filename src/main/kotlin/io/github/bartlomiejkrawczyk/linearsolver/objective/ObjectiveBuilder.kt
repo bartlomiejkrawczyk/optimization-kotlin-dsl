@@ -1,7 +1,7 @@
 package io.github.bartlomiejkrawczyk.linearsolver.objective
 
 import io.github.bartlomiejkrawczyk.linearsolver.OptimizerDslMarker
-import io.github.bartlomiejkrawczyk.linearsolver.expression.Expression
+import io.github.bartlomiejkrawczyk.linearsolver.expression.Polynomial
 import io.github.bartlomiejkrawczyk.linearsolver.model.OptimizerExtensions
 
 /**
@@ -26,7 +26,7 @@ public open class ObjectiveBuilder : OptimizerExtensions {
      * // -> minimize 3*x1 + 2*x2
      * ```
      */
-    public infix fun Expression.to(goal: Goal): Objective {
+    public infix fun Polynomial.to(goal: Goal): Objective {
         return Objective(
             expression = this@to,
             goal = goal,
@@ -42,7 +42,7 @@ public open class ObjectiveBuilder : OptimizerExtensions {
      * // -> minimize 3*x1 + 2*x2
      * ```
      */
-    public infix fun min(expression: Expression): Objective {
+    public infix fun min(expression: Polynomial): Objective {
         return Objective(
             expression = expression,
             goal = Goal.MIN,
@@ -58,7 +58,7 @@ public open class ObjectiveBuilder : OptimizerExtensions {
      * // -> maximize x1 + x2
      * ```
      */
-    public infix fun max(expression: Expression): Objective {
+    public infix fun max(expression: Polynomial): Objective {
         return Objective(
             expression = expression,
             goal = Goal.MAX,

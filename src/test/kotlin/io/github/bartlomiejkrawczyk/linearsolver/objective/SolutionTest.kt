@@ -109,4 +109,62 @@ class SolutionTest {
         assertThrows<IllegalStateException> { objective.value }
         assertThrows<IllegalStateException> { objective.bestBound }
     }
+
+    @Test
+    fun `results without a solution should not be readable`() {
+        for (type in listOf(SolverType.SCIP, SolverType.GLOP, SolverType.CBC, SolverType.SAT, SolverType.CLP)) {
+            optimize {
+                solver(type)
+                val x = numVar("x", lowerBound = 0, upperBound = 10)
+                val low = x le 5
+                val goal = max(x)
+                assertTrue(solve().hasSolution)
+                assertEquals(5.0, x.solutionValue, delta)
+
+                // The earlier result must not remain readable.
+                x ge 6
+                val solution = solve()
+                assertEquals(ResultStatus.INFEASIBLE, solution.status, "$type")
+                assertFalse(solution.hasSolution)
+                assertThrows<IllegalStateException> { solution.objectiveValue }
+                assertThrows<IllegalStateException> { goal.value }
+                assertThrows<IllegalStateException> { goal.bestBound }
+                assertThrows<IllegalStateException> { x.solutionValue }
+                assertThrows<IllegalStateException> { x.integerValue }
+                assertThrows<IllegalStateException> { x.booleanValue }
+                assertThrows<IllegalStateException> { solution["x"].solutionValue }
+                assertThrows<IllegalStateException> { low.dualValue }
+                assertThrows<IllegalStateException> { low.basisStatus }
+                assertFalse("value =" in solution.toString())
+                assertTrue("Status: INFEASIBLE" in solution.toString())
+            }
+        }
+    }
+
+    @Test
+    fun `unbounded models should have no values`() {
+        fun unbounded(type: SolverType) = solve {
+            solver(type)
+            val x = numVar("x", lowerBound = 0)
+            x ge 2
+            max(x)
+        }
+        for (type in listOf(SolverType.SCIP, SolverType.GLOP, SolverType.CBC, SolverType.CLP)) {
+            assertFalse(unbounded(type).hasSolution, "$type")
+        }
+        val error = assertThrows<IllegalStateException> { unbounded(SolverType.SAT) }
+        assertTrue("SAT" in error.message!! && "unbounded" in error.message!!)
+    }
+
+    @Test
+    fun `dual values should not be readable on an integer solver`() {
+        optimize {
+            val x = numVar("x")
+            val limit = x le 4
+            max(x)
+            solve()
+            assertThrows<IllegalStateException> { limit.dualValue }
+            assertThrows<IllegalStateException> { limit.basisStatus }
+        }
+    }
 }

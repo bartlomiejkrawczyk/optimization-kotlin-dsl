@@ -14,6 +14,7 @@ import io.github.bartlomiejkrawczyk.linearsolver.objective.Goal
 import io.github.bartlomiejkrawczyk.linearsolver.objective.Objective
 import io.github.bartlomiejkrawczyk.linearsolver.objective.ObjectiveBuilder
 import io.github.bartlomiejkrawczyk.linearsolver.objective.Solution
+import io.github.bartlomiejkrawczyk.linearsolver.objective.hasSolution
 import io.github.bartlomiejkrawczyk.linearsolver.solver.SolverType
 import io.github.bartlomiejkrawczyk.linearsolver.tensor.NamedTensor
 import io.github.bartlomiejkrawczyk.linearsolver.tensor.buildTensor
@@ -870,10 +871,10 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
         return constraint
     }
 
-    /** Creates a constraint between two [Expression]s. */
+    /** Creates a constraint between two linear or quadratic expressions. */
     public fun constraint(
-        left: Expression,
-        right: Expression,
+        left: Polynomial,
+        right: Polynomial,
         relationship: Relationship,
     ): Constraint {
         val constraint = Constraint(
@@ -897,7 +898,7 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
      * // -> totalCost <= budget
      * ```
      */
-    public infix fun Expression.le(value: Number): Constraint {
+    public infix fun Polynomial.le(value: Number): Constraint {
         val constraint = Constraint(
             left = this@le,
             right = LinearExpression(constant = value.toDouble()),
@@ -920,7 +921,7 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
      * // -> totalCost <= budget
      * ```
      */
-    public infix fun Expression.le(other: Expression): Constraint {
+    public infix fun Polynomial.le(other: Polynomial): Constraint {
         val constraint = Constraint(
             left = this@le,
             right = other,
@@ -943,7 +944,7 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
      * // -> totalCost <= budget
      * ```
      */
-    public infix fun Number.le(other: Expression): Constraint {
+    public infix fun Number.le(other: Polynomial): Constraint {
         val constraint = Constraint(
             left = LinearExpression(constant = this@le.toDouble()),
             right = other,
@@ -965,7 +966,7 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
      * // -> demand = supply
      * ```
      */
-    public infix fun Expression.eq(value: Number): Constraint {
+    public infix fun Polynomial.eq(value: Number): Constraint {
         val constraint = Constraint(
             left = this@eq,
             right = LinearExpression(constant = value.toDouble()),
@@ -987,7 +988,7 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
      * // -> demand = supply
      * ```
      */
-    public infix fun Expression.eq(other: Expression): Constraint {
+    public infix fun Polynomial.eq(other: Polynomial): Constraint {
         val constraint = Constraint(
             left = this@eq,
             right = other,
@@ -1009,7 +1010,7 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
      * // -> demand = supply
      * ```
      */
-    public infix fun Number.eq(other: Expression): Constraint {
+    public infix fun Number.eq(other: Polynomial): Constraint {
         val constraint = Constraint(
             left = LinearExpression(constant = this@eq.toDouble()),
             right = other,
@@ -1031,7 +1032,7 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
      * // -> revenue >= cost + 1000
      * ```
      */
-    public infix fun Expression.ge(value: Number): Constraint {
+    public infix fun Polynomial.ge(value: Number): Constraint {
         val constraint = Constraint(
             left = this@ge,
             right = LinearExpression(constant = value.toDouble()),
@@ -1053,7 +1054,7 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
      * // -> revenue >= cost + 1000
      * ```
      */
-    public infix fun Expression.ge(other: Expression): Constraint {
+    public infix fun Polynomial.ge(other: Polynomial): Constraint {
         val constraint = Constraint(
             left = this@ge,
             right = other,
@@ -1075,7 +1076,7 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
      * // -> revenue >= cost + 1000
      * ```
      */
-    public infix fun Number.ge(other: Expression): Constraint {
+    public infix fun Number.ge(other: Polynomial): Constraint {
         val constraint = Constraint(
             left = LinearExpression(constant = this@ge.toDouble()),
             right = other,
@@ -1147,7 +1148,7 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
      * // -> minimize 3*x1 + 2*x2
      * ```
      */
-    public infix fun Expression.to(goal: Goal): Objective {
+    public infix fun Polynomial.to(goal: Goal): Objective {
         val newObjective = Objective(
             expression = this@to,
             goal = goal,
@@ -1164,7 +1165,7 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
      * min { 3*x1 + 2*x2 }
      * ```
      */
-    public fun min(block: OptimizerExtensions.() -> Expression): Objective {
+    public fun min(block: OptimizerExtensions.() -> Polynomial): Objective {
         val builder = ObjectiveBuilder()
         val expression = builder.block()
         val newObjective = expression to Goal.MIN
@@ -1181,7 +1182,7 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
      * // -> minimize 3*x1 + 2*x2
      * ```
      */
-    public infix fun min(expression: Expression): Objective {
+    public infix fun min(expression: Polynomial): Objective {
         val newObjective = Objective(
             expression = expression,
             goal = Goal.MIN,
@@ -1198,7 +1199,7 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
      * max { 5*x1 + 4*x2 }
      * ```
      */
-    public fun max(block: OptimizerExtensions.() -> Expression): Objective {
+    public fun max(block: OptimizerExtensions.() -> Polynomial): Objective {
         val builder = ObjectiveBuilder()
         val expression = builder.block()
         val newObjective = expression to Goal.MAX
@@ -1215,7 +1216,7 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
      * // -> maximize x1 + x2
      * ```
      */
-    public infix fun max(expression: Expression): Objective {
+    public infix fun max(expression: Polynomial): Objective {
         val newObjective = Objective(
             expression = expression,
             goal = Goal.MAX,
@@ -1295,8 +1296,18 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
      *     max { 5*x1 + 3*x2 }
      * }.build()
      * ```
+     *
+     * @throws IllegalStateException for quadratic models, because `MPSolver` can only hold linear ones. Use [solve].
      */
     public fun build(): SolverConfiguration {
+        val (config, quadratic) = translate()
+        check(quadratic.isEmpty) { "A quadratic model cannot be built as an MPSolver. Call solve() instead." }
+        return config
+    }
+
+    /** Creates the linear part of the model, and collects the quadratic parts that [MPSolver] cannot hold. */
+    private fun translate(): Pair<SolverConfiguration, QuadraticModel> {
+        forgetResults()
         if (constraints.isEmpty()) {
             throw IllegalStateException("At least one linear constraint configuration must be provided")
         }
@@ -1361,10 +1372,11 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
         fun declaredVariable(name: VariableName): MPVariable =
             solverVariables[name] ?: throw IllegalStateException("Variable $name is used but was never declared")
 
+        val quadratic = QuadraticModel(::declaredVariable)
         val solverConstraints = mutableListOf<MPConstraint>()
 
         for (constraint in constraints) {
-            val expression = constraint.left - constraint.right
+            val expression = combine(constraint.left, constraint.right, sign = -1.0).withoutZeros()
             val constant = -expression.constant
 
             var lowerBound = constant
@@ -1382,6 +1394,12 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
                 else -> {}
             }
 
+            constraint.hasDualValues = !solverInstance.isMip && expression.quadraticCoefficients.isEmpty()
+            if (expression.quadraticCoefficients.isNotEmpty()) {
+                quadratic.addConstraint(constraint.name, expression, lowerBound, upperBound)
+                continue
+            }
+
             val solverConstraint = if (constraint.name != null) {
                 solverInstance.makeConstraint(lowerBound, upperBound, constraint.name)
             } else {
@@ -1390,7 +1408,6 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
             constraint.constraint = solverConstraint
 
             expression.coefficients
-                .filterValues { it != 0.0 }
                 .mapKeys { (name, _) -> declaredVariable(name) }
                 .forEach { (variable, coefficient) -> solverConstraint.setCoefficient(variable, coefficient) }
 
@@ -1413,12 +1430,36 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
             ?.forEach { (variable, coefficient) -> solverObjective.setCoefficient(variable, coefficient) }
         objective?.expression?.constant?.let { solverObjective.setOffset(it) }
 
-        return SolverConfiguration(
+        objective?.expression
+            ?.let { combine(QuadraticExpression(), it, sign = 1.0).withoutZeros() }
+            ?.takeIf { it.quadraticCoefficients.isNotEmpty() }
+            ?.let { quadratic.setObjective(it) }
+
+        check(quadratic.isEmpty || solver == SolverType.SCIP || solver == SolverType.SCIP_MIXED_INTEGER_PROGRAMMING) {
+            "Only SCIP can solve quadratic models, but the solver is $solver"
+        }
+
+        val config = SolverConfiguration(
             solver = solverInstance,
             constraints = solverConstraints,
             objective = solverObjective,
             variables = solverVariables.values.toList(),
         )
+        config.isQuadratic = !quadratic.isEmpty
+        return config to quadratic
+    }
+
+    private fun QuadraticExpression.withoutZeros() = copy(
+        quadraticCoefficients = quadraticCoefficients.filterValues { it != 0.0 },
+        coefficients = coefficients.filterValues { it != 0.0 },
+    )
+
+    /** Makes results unreadable. OR-Tools would return 0 for them, which looks like a real value. */
+    private fun forgetResults() {
+        status = null
+        for (variable in variables.values) variable.variable = null
+        for (constraint in constraints) constraint.constraint = null
+        objective?.objective = null
     }
 
     /**
@@ -1439,21 +1480,46 @@ public open class SolverConfigurationBuilder : OptimizerExtensions {
      * }.solve()
      */
     public fun solve(): Solution {
-        val config = build()
-        val parameters = MPSolverParameters()
-        relativeGap?.let { parameters.setDoubleParam(MPSolverParameters.DoubleParam.RELATIVE_MIP_GAP, it) }
-        val status = config.solver.solve(parameters)
-        this.status = status
-        // Verify that the solution satisfies all constraints (when using solvers
-        // others than GLOP_LINEAR_PROGRAMMING, this is highly recommended!).
-        // Without a solution there is nothing to verify, and the native call would crash the JVM.
-        if (status == MPSolver.ResultStatus.OPTIMAL || status == MPSolver.ResultStatus.FEASIBLE) {
-            config.solver.verifySolution(/* tolerance= */ tolerance, /* log_errors= */ true)
+        var solved = false
+        val (status, config) = try {
+            val (config, quadratic) = translate()
+            val status = if (quadratic.isEmpty) {
+                solveLinear(config.solver)
+            } else {
+                quadratic.solve(config.solver, timeLimit, relativeGap, numThreads)
+            }
+            solved = status.hasSolution
+            status to config
+        } finally {
+            if (!solved) forgetResults()
         }
+        this.status = status
         return Solution(
             status = status,
             config = config,
             builder = this,
         )
+    }
+
+    private fun solveLinear(solverInstance: MPSolver): MPSolver.ResultStatus {
+        val parameters = MPSolverParameters()
+        relativeGap?.let { parameters.setDoubleParam(MPSolverParameters.DoubleParam.RELATIVE_MIP_GAP, it) }
+        val status = try {
+            solverInstance.solve(parameters)
+        } catch (exception: IllegalArgumentException) {
+            // The Java enum lacks some statuses, which SAT returns for unbounded models.
+            throw IllegalStateException(
+                "$solver could not solve the model and returned an unknown status. " +
+                        "The model may be unbounded: check the bounds of its variables.",
+                exception,
+            )
+        }
+        // Verify that the solution satisfies all constraints (when using solvers
+        // others than GLOP_LINEAR_PROGRAMMING, this is highly recommended!).
+        // Without a solution there is nothing to verify, and the native call would crash the JVM.
+        if (status.hasSolution) {
+            solverInstance.verifySolution(/* tolerance= */ tolerance, /* log_errors= */ true)
+        }
+        return status
     }
 }

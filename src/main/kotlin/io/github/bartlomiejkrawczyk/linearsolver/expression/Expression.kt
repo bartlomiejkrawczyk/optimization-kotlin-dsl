@@ -13,14 +13,18 @@ package io.github.bartlomiejkrawczyk.linearsolver.expression
  * val expr = (2 * x1 + 3 * x2) / 2 - 4 // -> x1 + 1.5x2 - 4
  * ```
  */
-public interface Expression {
+public interface Expression : Polynomial {
 
     /** The mapping of variable names to their coefficients in the expression. */
-    public val coefficients: Map<VariableName, Double>
+    override val coefficients: Map<VariableName, Double>
 
     /** The constant term in the expression (default is `0.0`). */
-    public val constant: Double
+    override val constant: Double
         get() = 0.0
+
+    /** Always empty, because an [Expression] is linear. */
+    override val quadraticCoefficients: Map<VariablePair, Double>
+        get() = emptyMap()
 
     /** Returns the negation of this expression.
      *
@@ -149,4 +153,22 @@ public interface Expression {
             constant = constant - expression.constant,
         )
     }
+
+    /**
+     * Multiplies two linear expressions. Only the linear DSL accepts the result, and only with SCIP.
+     *
+     * Example:
+     * ```kotlin
+     * val expr = (x1 + 1) * (x2 - 2)     // -> x1*x2 - 2x1 + x2 - 2
+     * ```
+     */
+    public operator fun times(expression: Expression): QuadraticExpression = multiply(this, expression)
+
+    /** Adds a quadratic expression to this one. */
+    public operator fun plus(expression: QuadraticExpression): QuadraticExpression =
+        combine(this, expression, sign = 1.0)
+
+    /** Subtracts a quadratic expression from this one. */
+    public operator fun minus(expression: QuadraticExpression): QuadraticExpression =
+        combine(this, expression, sign = -1.0)
 }

@@ -39,9 +39,16 @@ public data class Solution(
     public val builder: SolverConfigurationBuilder,
 ) : OrToolsConfiguration by config {
 
-    /** Returns the final value of the objective function. */
+    /** Whether there are values to read, which is when [status] is `OPTIMAL` or `FEASIBLE`. */
+    val hasSolution: Boolean
+        get() = status.hasSolution
+
+    /** Returns the final value of the objective function. Throws if there is no solution. */
     val objectiveValue: Double
-        get() = config.objective.value()
+        get() {
+            check(hasSolution) { "There is no solution: status is $status" }
+            return config.objective.value()
+        }
 
     /**
      * Retrieves a variable by its name.
@@ -60,9 +67,13 @@ public data class Solution(
      * println(solution.exportModelAsLpFormat())
      * // -> LP model as string representation
      * ```
+     *
+     * @throws UnsupportedOperationException for quadratic models, whose quadratic part would be missing.
      */
-    public fun exportModelAsLpFormat(): String =
-        config.solver.exportModelAsLpFormat()
+    public fun exportModelAsLpFormat(): String {
+        if (config.isQuadratic) throw UnsupportedOperationException("Quadratic models cannot be exported in LP format")
+        return config.solver.exportModelAsLpFormat()
+    }
 
     val optimal: Boolean
         get() = status == MPSolver.ResultStatus.OPTIMAL
@@ -73,6 +84,7 @@ public data class Solution(
             appendLine("  Status: $status")
             appendLine("  Objective:")
             appendLine("    ${builder.objective}")
+            if (!hasSolution) return@buildString
             appendLine("    value = $objectiveValue")
             appendLine("  Variables:")
             for (variable in config.variables) {
@@ -94,3 +106,6 @@ public data class Solution(
         println(this.toString())
     }
 }
+
+internal val MPSolver.ResultStatus.hasSolution: Boolean
+    get() = this == MPSolver.ResultStatus.OPTIMAL || this == MPSolver.ResultStatus.FEASIBLE

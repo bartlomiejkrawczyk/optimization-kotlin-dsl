@@ -1,11 +1,14 @@
 package io.github.bartlomiejkrawczyk.linearsolver.cp
 
 import com.google.ortools.sat.CpSolverStatus
+import com.google.ortools.sat.DecisionStrategyProto.DomainReductionStrategy
+import com.google.ortools.sat.SatParameters
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -291,5 +294,204 @@ class CpModelBuilderTest {
         for (part in listOf("max: x", "0 <= x <= 4", "(bool) b", "cap: x <= 3 only if !b")) {
             assertTrue(part in text, "Missing '$part' in:\n$text")
         }
+    }
+
+    @Test
+    fun `variables can be limited to certain values`() {
+        cpOptimize {
+            val x = intVar("x", values = listOf(7, 1, 3, 3))
+            x le 6
+            max(x)
+            solve()
+            assertEquals(3L, x.solutionValue)
+            assertTrue("x in [1, 3, 7]" in toString())
+            assertThrows<IllegalArgumentException> { intVar("y", values = emptyList()) }
+        }
+    }
+
+    @Test
+    fun `invalid operands should be rejected`() {
+        cpOptimize {
+            val x = intVar("x", 0..5)
+            for (bad in listOf<() -> Unit>(
+                { quotient(x, x) },
+                { quotient(x, 0) },
+                { remainder(x, x - 9) },
+                { remainder(x, -2) },
+                { element(x, emptyList<Int>()) },
+                { x oneOf listOf(1.5) },
+                { allowedCombinations(listOf(x), listOf(listOf(1, 2))) },
+                { inverse(listOf(x), emptyList()) },
+                { automaton(listOf(x), 0, setOf(0)) { transition(0, 1, 0); transition(0, 1, 2) } },
+                { relativeGap = -0.1 },
+            )) {
+                assertThrows<IllegalArgumentException> { bad() }
+            }
+            assertThrows<IllegalStateException> { x le 1 iff boolVar() iff boolVar() }
+        }
+    }
+
+    // --- explanations ---
+
+    @Test
+    fun `explanation should contain only conflicting constraints`() {
+        cpOptimize {
+            val a = interval("a", 0..100, 5)
+            val b = interval("b", 0..100, 2..4)
+            val latest = maxOf(a.end, b.end)
+            b.start ge 1
+            val order = b.start ge a.end
+            a.start le 90
+            val deadline = "deadline" { latest le 6 }
+            noOverlap(a, b)
+            max(a.start)
+            assertFalse(solve().hasSolution)
+            assertEquals(listOf(order, deadline), explainInfeasibility())
+            assertEquals("deadline: $latest <= 6", deadline.toString())
+        }
+    }
+
+    @Test
+    fun `explanation should respect conditions and cover every kind of constraint`() {
+        cpOptimize {
+            val flag = boolVar("flag")
+            val x = intVar("x", 0..2)
+            val y = intVar("y", 0..2)
+            x + y ge 1 onlyIf flag
+            val same = x eq y onlyIf flag
+            val on = flag eq 1
+            val different = allDifferent(x, y)
+            assertEquals(setOf(same, on, different), explainInfeasibility().toSet())
+        }
+    }
+
+    @Test
+    fun `explanation should be empty for a solvable model`() {
+        cpOptimize {
+            intVar("x", 0..5) le 3
+            assertEquals(emptyList<CpConstraint>(), explainInfeasibility())
+        }
+    }
+
+    @Test
+    fun `explanations of random models should be real and minimal conflicts`() {
+        val random = Random(7)
+        val domain = 0..3
+        val points = domain.flatMap { x -> domain.flatMap { y -> domain.map { z -> listOf(x, y, z) } } }
+        var explained = 0
+        repeat(150) { round ->
+            // Rules of the form a*x + b*y + c*z <= limit
+            val rules = List(8) { List(3) { random.nextInt(-3, 4) } to random.nextInt(-6, 7) }
+            fun solvable(subset: List<Int>) = points.any { point ->
+                subset.all { i -> rules[i].first.zip(point).sumOf { (a, v) -> a * v } <= rules[i].second }
+            }
+            cpOptimize {
+                numThreads = 1
+                val variables = listOf("x", "y", "z").map { intVar(it, domain) }
+                val registered = rules.map { (factors, limit) ->
+                    factors.zip(variables).map { (a, v) -> a * v }.sum() le limit
+                }
+                val conflict = explainInfeasibility().map { registered.indexOf(it) }
+                assertEquals(solvable(rules.indices.toList()), conflict.isEmpty(), "round $round")
+                if (conflict.isNotEmpty()) {
+                    explained++
+                    assertFalse(solvable(conflict), "round $round: $conflict is not a conflict")
+                    for (i in conflict) assertTrue(solvable(conflict - i), "round $round: $i is not needed in $conflict")
+                }
+            }
+        }
+        assertTrue(explained > 20, "Only $explained infeasible models")
+    }
+
+    // --- all solutions ---
+
+    @Test
+    fun `all solutions should be found once`() {
+        cpOptimize {
+            val x = intVar("x", 0..3)
+            val y = intVar("y", 0..3)
+            x + y eq 3
+            maxOf(x, y) le 2
+            val solutions = allSolutions()
+            assertTrue(solutions.complete)
+            assertEquals(setOf(1L to 2L, 2L to 1L), solutions.map { it["x"] to it["y"] }.toSet())
+            assertEquals(2, solutions.size)
+
+            x ge 3
+            val none = allSolutions()
+            assertTrue(none.complete)
+            assertTrue(none.isEmpty())
+        }
+    }
+
+    @Test
+    fun `solution limit should be respected`() {
+        cpOptimize {
+            val x = intVar("x", 0..100)
+            val solutions = allSolutions(limit = 5)
+            assertEquals(5, solutions.size)
+            assertFalse(solutions.complete)
+            min(x)
+            assertThrows<IllegalStateException> { allSolutions() }
+        }
+    }
+
+    // --- monitoring ---
+
+    @Test
+    fun `log and statistics should be available`() {
+        val lines = mutableListOf<String>()
+        val solution = cpSolve {
+            val items = List(12) { boolVar("i$it") }
+            items.mapIndexed { i, item -> (7 * i + 3) * item }.sum() le 101
+            max(items.mapIndexed { i, item -> (5 * i + 4) * item }.sum())
+            onLog { lines += it }
+        }
+        assertTrue(lines.any { "CP-SAT" in it }, "log: $lines")
+        assertEquals(solution.objectiveValue, solution.bestBound)
+        assertTrue(solution.statistics!!.wallTime.isPositive())
+    }
+
+    @Test
+    fun `exception in the log listener should be rethrown`() {
+        assertThrows<UnsupportedOperationException> {
+            cpSolve {
+                intVar("x", 0..5) le 3
+                onLog { throw UnsupportedOperationException() }
+            }
+        }
+    }
+
+    @Test
+    fun `decision strategy should steer the first solution`() {
+        for ((selection, expected) in listOf(DomainReductionStrategy.SELECT_MIN_VALUE to 0L, DomainReductionStrategy.SELECT_MAX_VALUE to 9L)) {
+            val solution = cpSolve {
+                numThreads = 1
+                val x = intVar("x", 0..9)
+                val y = intVar("y", 0..9)
+                x ne y
+                decisionStrategy(listOf(x), valueSelection = selection)
+                parameters {
+                    // Presolve can fix values before the strategy is used.
+                    cpModelPresolve = false
+                    searchBranching = SatParameters.SearchBranching.FIXED_SEARCH
+                }
+            }
+            assertEquals(expected, solution["x"])
+        }
+    }
+
+    @Test
+    fun `relative gap should accept a nearly optimal solution`() {
+        val solution = cpSolve {
+            numThreads = 1
+            val x = intVar("x", 100..200)
+            x hint 200
+            min(x)
+            relativeGap = 10.0
+            parameters { cpModelPresolve = false }
+        }
+        assertTrue(solution.optimal)
+        assertTrue(solution.objectiveValue > solution.bestBound, "$solution, bound ${solution.bestBound}")
     }
 }

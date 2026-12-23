@@ -22,6 +22,14 @@ internal fun requireExact(number: Number): Double {
     return number.toDouble()
 }
 
+/** Converts a number used as plain data, such as a table entry. */
+internal fun wholeNumber(number: Number): Long {
+    if (number is Long) return number
+    val value = number.toDouble()
+    require(isWhole(value)) { "CP-SAT needs whole numbers of at most 2^53, but got $number" }
+    return value.toLong()
+}
+
 internal fun requireWhole(expression: Expression): Expression {
     for (value in expression.coefficients.values + expression.constant) {
         require(isWhole(value)) {
@@ -61,11 +69,11 @@ internal class CpTranslation(val model: CpModel, val variables: Map<VariableName
         val start = linear(interval.start)
         val duration = linear(interval.duration)
         val end = linear(interval.end)
-        when (interval) {
-            is CpOptionalInterval ->
-                model.newOptionalIntervalVar(start, duration, end, literal(interval.present), interval.name)
-
-            else -> model.newIntervalVar(start, duration, end, interval.name)
+        val present = interval.presence
+        if (present == null) {
+            model.newIntervalVar(start, duration, end, interval.name)
+        } else {
+            model.newOptionalIntervalVar(start, duration, end, literal(present), interval.name)
         }
     }
 }
@@ -75,24 +83,10 @@ public open class CpConstraint internal constructor(
     /** Name given by the surrounding `"name" { }` block, if any. */
     public val name: String?,
     private val description: String,
+    /** Marks constraints that only compute a helper variable and can never cause a conflict. */
+    internal val isDefinition: Boolean = false,
     private val translate: CpTranslation.() -> NativeConstraint,
 ) {
-    internal open fun addTo(translation: CpTranslation): NativeConstraint {
-        val constraint = translation.translate()
-        name?.let { constraint.builder.name = it }
-        return constraint
-    }
-
-    override fun toString(): String = if (name == null) description else "$name: $description"
-}
-
-/** A linear constraint, which can be limited to certain conditions with [onlyIf]. */
-public class CpLinearConstraint internal constructor(
-    name: String?,
-    description: String,
-    translate: CpTranslation.() -> NativeConstraint,
-) : CpConstraint(name, description, translate) {
-
     private val conditions = mutableListOf<CpLiteral>()
 
     /**
@@ -101,21 +95,65 @@ public class CpLinearConstraint internal constructor(
      * Example:
      * ```kotlin
      * weld.end le 12 onlyIf rush
+     * noOverlap(cut, weld) onlyIf !secondMachine
      * ```
      */
-    public infix fun onlyIf(condition: CpLiteral): CpLinearConstraint = apply { conditions += condition }
+    public open infix fun onlyIf(condition: CpLiteral): CpConstraint = apply { conditions += condition }
 
     /** Applies this constraint only when all [conditions] are true. */
-    public fun onlyIf(vararg conditions: CpLiteral): CpLinearConstraint = apply { this.conditions += conditions }
+    public fun onlyIf(vararg conditions: CpLiteral): CpConstraint = apply { conditions.forEach { onlyIf(it) } }
 
-    override fun addTo(translation: CpTranslation): NativeConstraint {
-        val constraint = super.addTo(translation)
-        if (conditions.isNotEmpty()) {
-            constraint.onlyEnforceIf(conditions.map { translation.literal(it) }.toTypedArray())
-        }
-        return constraint
+    internal fun addTo(translation: CpTranslation, guard: Literal? = null) {
+        val constraint = translation.translate()
+        name?.let { constraint.builder.name = it }
+        val literals = conditions.map { translation.literal(it) } + listOfNotNull(guard)
+        if (literals.isNotEmpty()) constraint.onlyEnforceIf(literals.toTypedArray())
     }
 
-    override fun toString(): String =
-        if (conditions.isEmpty()) super.toString() else "${super.toString()} only if ${conditions.joinToString(" and ")}"
+    internal fun copyConditionsTo(other: CpConstraint) {
+        conditions.forEach { other.onlyIf(it) }
+    }
+
+    override fun toString(): String = buildString {
+        name?.let { append("$it: ") }
+        append(description)
+        if (conditions.isNotEmpty()) append(" only if ${conditions.joinToString(" and ")}")
+    }
+}
+
+/** A linear constraint, which can also be tied to a boolean in both directions with [iff]. */
+public class CpLinearConstraint internal constructor(
+    name: String?,
+    description: String,
+    private val registerOpposite: () -> CpLinearConstraint,
+    translate: CpTranslation.() -> NativeConstraint,
+) : CpConstraint(name, description, translate = translate) {
+
+    private var opposite: CpLinearConstraint? = null
+
+    override fun onlyIf(condition: CpLiteral): CpLinearConstraint = apply {
+        super.onlyIf(condition)
+        opposite?.onlyIf(condition)
+    }
+
+    /**
+     * Makes [literal] true exactly when this constraint holds.
+     *
+     * Example:
+     * ```kotlin
+     * val late = boolVar("late")
+     * weld.end ge 13 iff late
+     * min(cost + 50 * late)
+     * ```
+     */
+    public infix fun iff(literal: CpLiteral): CpLinearConstraint {
+        check(opposite == null) { "Constraint '$this' is already tied to a boolean" }
+        val negated = registerOpposite()
+        // Conditions given earlier limit both directions.
+        copyConditionsTo(negated)
+        onlyIf(literal)
+        negated.onlyIf(!literal)
+        opposite = negated
+        return this
+    }
 }

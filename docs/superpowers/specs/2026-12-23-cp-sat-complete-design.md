@@ -35,8 +35,8 @@ Extends `2026-12-23-cp-sat-design.md`; its principles still hold: immediate regi
 
 - `explainInfeasibility()`: a minimal set of constraints that cannot hold together, found with assumptions and then shrunk one at a time.
 - `allSolutions(limit)`: every solution of a model without an objective, and whether the list is complete.
-- `decisionStrategy`, `relativeGap`, `onLog`, `onBestBound`, and `solution.statistics`.
+- `decisionStrategy`, `relativeGap`, `onLog`, and `solution.statistics`.
 
 ## Left out
 
-Tasks that pause during breaks, and 3D placement: CP-SAT has no direct support for either. `addMapDomain` is covered by `iff`.
+Tasks that pause during breaks, and 3D placement: CP-SAT has no direct support for either. `addMapDomain` is covered by `iff`. A best-bound callback: `CpSolver.setBestBoundCallback` crashes the JVM in OR-Tools 9.15, also from plain Java ("Bad global or local ref passed to JNI"). Reconsider it after an OR-Tools upgrade.

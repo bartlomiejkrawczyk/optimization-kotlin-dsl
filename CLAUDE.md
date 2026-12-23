@@ -44,6 +44,8 @@ The linear DSL first collects a plain Kotlin model, then translates it to OR-Too
 
 **SCIP-only parts** (`model/ScipModel.kt`): `MPSolver` cannot hold products, conditions (`onlyIf`) or exact `maxOf`, `minOf` and `abs`. `ScipModel` keeps them, joins them with the exported linear part in `solve()`, and loads the result back. The public `build()` and LP export throw for such models, and other solvers are rejected. Its hidden helper variables are numbered after the declared ones and must not leave the class.
 
+**Explaining conflicts**: `explainInfeasibility()` solves parts of the constraints with `findConflict` (`model/ConflictSearch.kt`). It translates without binding, so earlier results stay readable.
+
 **Constraint scopes**: the operators `le`, `eq`, `ge` and the boolean helpers (`and`, `or`, `nOf`, …) live once in `ConstraintScope`, and act through its `add`:
 
 - In `SolverConfigurationBuilder` it registers the constraint immediately.

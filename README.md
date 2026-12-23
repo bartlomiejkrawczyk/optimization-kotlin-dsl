@@ -214,6 +214,23 @@ Constraints and the objective are optional. Without an objective, any solution t
 Check `solution.hasSolution` before reading values. Without a solution, `objectiveValue`, `solutionValue` and similar
 throw an `IllegalStateException`.
 
+`explainInfeasibility()` finds a small set of constraints that cannot hold together. It works with every solver, and
+also exists in the CP-SAT DSL.
+
+```kotlin
+optimize {
+    val trucks = intVar("trucks", lowerBound = 0)
+    "budget" { 3 * trucks le 10 }
+    "demand" { trucks ge 4 }
+    "parking" { trucks le 20 }
+    min(trucks)
+
+    if (!solve().hasSolution) explainInfeasibility().forEach { println(it) }
+    // budget: 3 trucks <= 10
+    // demand: trucks >= 4
+}
+```
+
 ### Scheduling (CP-SAT)
 
 `cpSolve` and `cpOptimize` use Google's CP-SAT solver. All variables are integers with a limited range.
